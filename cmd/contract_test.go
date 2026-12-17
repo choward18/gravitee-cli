@@ -102,7 +102,7 @@ func TestGroupWithoutArgsPrintsHelp(t *testing.T) {
 	isolate(t)
 
 	r := runArgs(t, false, "ai")
-	if r.code != 0 || !strings.Contains(r.stdout, "version") {
+	if r.code != 0 || !strings.Contains(r.stdout, "mcp-proxy") {
 		t.Fatalf("gctl ai: exit=%d stdout=%q", r.code, r.stdout)
 	}
 }

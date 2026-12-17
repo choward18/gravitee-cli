@@ -169,7 +169,7 @@ func excludedFromRO() []string {
 // aim-export) while / / listed these leaves as R and in gctl-ro; the decision
 // keeps the deny rule and marks the four leaves ExcludeFromRO: a proxy
 // export carries upstream credentials, so redaction would be the only guard.
-var proxyExportGroups = []string{}
+var proxyExportGroups = []string{"mcp-proxy", "mcp-server", "llm-proxy", "a2a-proxy"}
 
 // TestExcludeFromROLeavesAreAbsent: the bulk-export read leaves
 // and the proxy/catalog exports carry the marker in gctl, and neither
@@ -177,7 +177,10 @@ var proxyExportGroups = []string{}
 func TestExcludeFromROLeavesAreAbsent(t *testing.T) {
 	excluded := excludedFromRO()
 
-	wants := []string{"ai subscription export", "ai approval export"}
+	wants := []string{"ai subscription export", "ai approval export", "ai workspace spend-export", "ai esm message browse", "ai authz check"}
+	for _, g := range proxyExportGroups {
+		wants = append(wants, "ai "+g+" export")
+	}
 
 	for _, want := range wants {
 		found := false

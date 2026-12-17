@@ -79,7 +79,7 @@ func groups(root *cobra.Command) []*cobra.Command {
 // tree size: the 61 base leaves plus 391 area leaves. The tolerance lets owners merge or split a few
 // leaves without editing this file.
 const (
-	treeLeaves    = 105
+	treeLeaves    = 452
 	treeTolerance = 5
 )
 
@@ -115,16 +115,16 @@ func TestTierCounts(t *testing.T) {
 
 	within := func(got, want int) bool { return got >= want-treeTolerance && got <= want+treeTolerance }
 
-	if !within(base[cmdmeta.TierRead], 57) || !within(base[cmdmeta.TierWrite], 28) || !within(base[cmdmeta.TierDangerous], 20) {
-		t.Errorf("base tier counts = %v, want about read 57, write 28, dangerous 20", base)
+	if !within(base[cmdmeta.TierRead], 205) || !within(base[cmdmeta.TierWrite], 151) || !within(base[cmdmeta.TierDangerous], 96) {
+		t.Errorf("base tier counts = %v, want about read 205, write 151, dangerous 96", base)
 	}
 
 	// The max split moved when review fixes moved some reviewed
 	// W leaves to max D (deploy escalations), which shifts W to D without changing the
 	// leaf count. Re-pinned when escalations moved (W 113->105, D 134->142).
-	const maxW, maxD = 21, 27
-	if !within(maxTiers[cmdmeta.TierRead], 57) || !within(maxTiers[cmdmeta.TierWrite], maxW) || !within(maxTiers[cmdmeta.TierDangerous], maxD) {
-		t.Errorf("max tier counts = %v, want about read 57, write %d, dangerous %d", maxTiers, maxW, maxD)
+	const maxW, maxD = 105, 142
+	if !within(maxTiers[cmdmeta.TierRead], 205) || !within(maxTiers[cmdmeta.TierWrite], maxW) || !within(maxTiers[cmdmeta.TierDangerous], maxD) {
+		t.Errorf("max tier counts = %v, want about read 205, write %d, dangerous %d", maxTiers, maxW, maxD)
 	}
 }
 
@@ -133,7 +133,9 @@ func TestGroupsAreRegistered(t *testing.T) {
 	rw, _ := trees()
 
 	for _, g := range []string{
-		"platform", "plugin", "subscription", "deployable", "observe", "approval",
+		"platform", "plugin", "credential", "identity", "mcp-studio", "workflow-tool", "api-tool", "auth-profile",
+		"workspace", "portal", "plan", "subscription", "application", "deployable", "guardrail", "observe",
+		"approval", "esm", "bundle",
 	} {
 		c, rest, err := rw.Find([]string{g})
 		if err != nil || len(rest) != 0 || c.Name() != g || !c.HasSubCommands() {

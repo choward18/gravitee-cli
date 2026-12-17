@@ -42,7 +42,7 @@ func TestEveryAIListLeafAcceptsAll(t *testing.T) {
 			}
 		}
 
-		if n < 10 {
+		if n < 50 {
 			t.Errorf("%s: only %d list leaves checked", name, n)
 		}
 	}
