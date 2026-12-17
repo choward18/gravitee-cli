@@ -43,7 +43,7 @@ func TestCommandsJSONIsValidAndAnnotated(t *testing.T) {
 	}
 
 	infos := decodeCommands(t, r.stdout)
-	if len(infos) < 2 {
+	if len(infos) < 55 {
 		t.Fatalf("only %d ai leaves listed", len(infos))
 	}
 
@@ -54,6 +54,10 @@ func TestCommandsJSONIsValidAndAnnotated(t *testing.T) {
 		if cmdmeta.IsExcludedFromRO(leaf) {
 			excluded[cmdmeta.RelPath(leaf)] = true
 		}
+	}
+
+	if len(excluded) == 0 {
+		t.Fatal("no leaf is marked ExcludeFromRO; the check below would be vacuous")
 	}
 
 	for _, info := range infos {

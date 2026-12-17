@@ -110,7 +110,7 @@ func TestROHelpOnPrunedLeafIsUsage(t *testing.T) {
 	// The W/D leaves plus the read leaves kept out of gctl-ro (proxy
 	// exports, POST reads); the 16 parked workspace leaves are not counted. Kept with the
 	// tree-size tolerance of cmd/ai.
-	const wantPruned = 0
+	const wantPruned = 56
 	if n < wantPruned-5 || n > wantPruned+5 {
 		t.Fatalf("found %d leaves pruned from gctl-ro, want %d±5", n, wantPruned)
 	}
@@ -123,7 +123,7 @@ func TestROHelpOnPrunedLeafIsUsage(t *testing.T) {
 		}
 	}
 
-	for _, args := range [][]string{{"ai", "--help"}, {"ai", "capabilities", "--help"}, {"ai", "version", "--help"}} {
+	for _, args := range [][]string{{"ai", "--help"}, {"ai", "observe", "--help"}, {"ai", "version", "--help"}} {
 		for _, ro := range []bool{false, true} {
 			if r := runArgs(t, ro, args...); r.code != 0 || !strings.Contains(r.stdout, "Usage:") {
 				t.Errorf("%v (ro=%v): exit = %d, want help with 0", args, ro, r.code)
