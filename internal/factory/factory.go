@@ -53,9 +53,13 @@ type Factory struct {
 	ConfigPath        string
 	Product           string
 	OutputFormat      string
-	NoHeaders         bool
-	Quiet             bool
-	Debug             bool
+	// Version is the CLI version.
+	Version   string
+	NoHeaders bool
+	Quiet     bool
+	Debug     bool
+	// ReadOnly is set by gctl-ro.
+	ReadOnly bool
 }
 
 // APIM returns the APIM service, creating it lazily from Client + Resolved if needed.
