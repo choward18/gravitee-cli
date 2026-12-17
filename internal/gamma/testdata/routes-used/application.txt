@@ -1,0 +1,3 @@
+# Routes used by the application area, one "METHOD template"
+# per line. The route probe is in routes_application_test.go.
+GET /gamma/organizations/{org}/environments/{env}/modules/aim/applications

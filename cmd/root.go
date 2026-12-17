@@ -20,10 +20,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	aigroup "gravitee.io/gctl/cmd/ai"
 	amcmd "gravitee.io/gctl/cmd/am"
 	apimcmd "gravitee.io/gctl/cmd/apim"
 	contextcmd "gravitee.io/gctl/cmd/context"
-	"gravitee.io/gctl/internal/clierr"
+	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/factory"
 	"gravitee.io/gctl/internal/printer"
 )
@@ -66,6 +67,8 @@ func newRootCmd(version string) (*cobra.Command, *factory.Factory) {
 
 	cmd.AddCommand(apimcmd.NewAPIMCmd(f))
 	cmd.AddCommand(amcmd.NewAMCmd(f))
+	cmd.AddCommand(aigroup.NewAICmd(f))
+	cmd.AddCommand(newCommandsCmd(f, func() *cobra.Command { return NewRootCmdRO(version) }))
 
 	return cmd, f
 }
@@ -109,6 +112,8 @@ func newRootCmdRO(version string) (*cobra.Command, *factory.Factory) {
 
 	cmd.AddCommand(apimcmd.NewAPIMCmdRO(f))
 	cmd.AddCommand(amcmd.NewAMCmdRO(f))
+	cmd.AddCommand(aigroup.NewAICmdRO(f))
+	cmd.AddCommand(newCommandsCmd(f, nil))
 
 	return cmd, f
 }
@@ -127,33 +132,45 @@ func ExecuteRO(version string) int {
 	return run(cmd, f, os.Args[1:])
 }
 
-// run executes the tree and prints an error as "Error: …" with exit 1, plus
-// a hint when the server refused the token or the URL looks like it lacks
-// (or has too much of) a path prefix.
-func run(cmd *cobra.Command, f *factory.Factory, args []string) int {
-	cmd.SetArgs(args)
+// helpAsFlag rewrites "help ai <path…>" as "ai <path…> --help", so the help
+// command follows the ai contract: an unknown or (in gctl-ro) pruned ai
+// command exits 2 instead of printing the nearest group's help with exit 0.
+// Other subtrees keep cobra's help command unchanged.
+func helpAsFlag(args []string) []string {
+	if len(args) < 2 || args[0] != "help" || args[1] != "ai" {
+		return args
+	}
 
-	_, err := cmd.ExecuteC()
+	return append(append([]string{}, args[1:]...), "--help")
+}
+
+// run executes the tree. Errors from the ai subtree and from `commands` are
+// routed through the clierr contract (exit code plus envelope), and so are
+// those of an apim command run with -o json or -o yaml; every other case
+// keeps the house behaviour ("Error: …", exit 1) unchanged.
+func run(cmd *cobra.Command, f *factory.Factory, args []string) int {
+	cmd.SetArgs(helpAsFlag(args))
+
+	executed, err := cmd.ExecuteC()
 	noteAuthOutcome(f, err)
 
 	if err == nil {
 		return 0
 	}
 
-	errOut := cmd.ErrOrStderr()
+	if inContract(executed, err) || structuredAPIM(executed, args) {
+		return renderContractError(f, executed, withPrefixHint(f, withAuthHint(f, err)), args)
+	}
+
+	// The error line can carry a server body that echoes a value gctl sent
+	// (a credential from an export or a -f file): it is scrubbed of the
+	// known secrets. Nothing is registered by most commands, so
+	// the line is then unchanged.
+	errOut := aicmd.NewScrubWriter(cmd.ErrOrStderr())
 	if f.ReadOnly {
 		// gctl-ro: the error line carries server bodies, so it goes through
 		// the redacting stream.
-		errOut = f.IOStreams.Err
-	}
-
-	// A classified error (a usage error of login, for one) keeps its exit
-	// code and hint.
-	if _, ok := clierr.As(err); ok {
-		ce := clierr.Classify(withPrefixHint(f, withAuthHint(f, err)))
-		_ = clierr.Render(errOut, ce, "table")
-
-		return ce.ExitCode()
+		errOut = aicmd.NewScrubWriter(f.IOStreams.Err)
 	}
 
 	fmt.Fprintln(errOut, "Error:", err)
