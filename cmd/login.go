@@ -35,7 +35,16 @@ Three modes:
       Gravitee's UI. URL, token, org, env are parsed automatically.
   Flags (for agents/scripts): --url, --token, --context, --org, --env.
   Env vars (for CI): GCTL_%s_URL, GCTL_%s_TOKEN, GCTL_ORG, GCTL_ENV. These
-      bypass the config file entirely, no 'gctl login' needed.`
+      bypass the config file entirely, no 'gctl login' needed.
+
+A path prefix in front of /management is kept, in --url and in GCTL_%s_URL:
+behind a reverse proxy that serves %s at https://host/%s, use https://host/%s
+(a pasted https://host/%s/management/... URL gives the same). The /management
+path itself, a query and a fragment are dropped with a warning on stderr that
+shows the URL gctl uses (never the query or fragment values). A console or UI
+URL (a /console or /ui segment, such as https://host/console/) is not a prefix:
+its path is dropped with a warning. Any other path without /management is
+kept as the prefix, with a note on stderr naming it.`
 
 type loginProductOptions struct {
 	factory       *factory.Factory
@@ -81,7 +90,7 @@ func newLoginProductCmd(f *factory.Factory, product string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   product,
 		Short: fmt.Sprintf("Configure credentials for a Gravitee %s instance", productUpper),
-		Long:  fmt.Sprintf(loginLongFmt, productUpper, productUpper, productUpper),
+		Long:  fmt.Sprintf(loginLongFmt, productUpper, productUpper, productUpper, productUpper, productUpper, product, product, product),
 		Example: fmt.Sprintf(`  gctl login %s
       Interactive: paste the curl command from Gravitee's UI.
 
@@ -135,12 +144,15 @@ func (o *loginProductOptions) run(cmd *cobra.Command) error {
 		return fmt.Errorf("--token is required\nHint: run 'gctl login %s' without flags for interactive mode", o.product)
 	}
 
-	baseURL, org, env, err := cmdutil.ParseLoginURL(o.url)
+	parsed, err := cmdutil.ParseLoginURLDetail(o.url)
 	if err != nil {
 		return err
 	}
 
-	o.url = baseURL
+	warnDropped(o.factory.IOStreams.Err, "--url", parsed)
+
+	o.url = parsed.Base
+	org, env := parsed.Org, parsed.Env
 
 	orgFromURL := org != ""
 	envFromURL := env != ""
@@ -157,6 +169,16 @@ func (o *loginProductOptions) run(cmd *cobra.Command) error {
 		orgFromURL || cmd.Flags().Changed("org"),
 		envFromURL || cmd.Flags().Changed("env"),
 	)
+}
+
+// warnDropped names, on stderr, the part of a URL that is not stored, and a
+// path prefix kept from a URL without /management (it may be a page path).
+func warnDropped(w io.Writer, source string, parsed cmdutil.LoginURL) {
+	if w == nil {
+		return
+	}
+
+	fmt.Fprint(w, cmdutil.DroppedURLWarning(source, parsed)+cmdutil.PrefixNotice(source, parsed))
 }
 
 func (o *loginProductOptions) mintToken(cmd *cobra.Command) error {
@@ -239,7 +261,7 @@ func runInteractiveLogin(f *factory.Factory, product string) error {
 	contextName := p.promptContext(cfg)
 	ctx := cfg.EnsureContext(contextName)
 
-	baseURL, token, org, env, err := p.promptURLOrCurl()
+	baseURL, token, org, env, err := p.promptURLOrCurl(f.IOStreams.Err)
 	if err != nil {
 		return err
 	}
@@ -304,31 +326,33 @@ func (p *prompter) readLine() string {
 // promptURLOrCurl asks for either a bare URL or a full "curl ..." command.
 // When a curl is detected, token / org / env are extracted from it; otherwise
 // the returned token is empty and the caller falls back to promptToken.
-func (p *prompter) promptURLOrCurl() (baseURL, token, org, env string, err error) {
+//
+// The path prefix in front of /management is kept; what is dropped is named
+// on warn (stderr), with the URL that is stored.
+func (p *prompter) promptURLOrCurl(warn io.Writer) (baseURL, token, org, env string, err error) {
 	fmt.Fprint(p.out, "URL (or paste full curl command): ")
 
 	input := p.readLine()
 
+	rawURL, source := input, "URL"
+
 	if strings.HasPrefix(input, "curl ") || strings.HasPrefix(input, "curl\t") {
-		rawURL, tok, perr := cmdutil.ParseCurl(input)
+		u, tok, perr := cmdutil.ParseCurl(input)
 		if perr != nil {
 			return "", "", "", "", perr
 		}
 
-		base, o, e, perr := cmdutil.ParseLoginURL(rawURL)
-		if perr != nil {
-			return "", "", "", "", perr
-		}
-
-		return base, tok, o, e, nil
+		rawURL, token, source = u, tok, "curl URL"
 	}
 
-	base, o, e, perr := cmdutil.ParseLoginURL(input)
+	parsed, perr := cmdutil.ParseLoginURLDetail(rawURL)
 	if perr != nil {
 		return "", "", "", "", perr
 	}
 
-	return base, "", o, e, nil
+	warnDropped(warn, source, parsed)
+
+	return parsed.Base, token, parsed.Org, parsed.Env, nil
 }
 
 func (p *prompter) promptToken() (string, error) {
