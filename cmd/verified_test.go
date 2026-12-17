@@ -39,7 +39,7 @@ func TestVerifiedTableNamesRealLeavesAndIsReported(t *testing.T) {
 	}
 
 	table := cmdmeta.VerifiedTable()
-	if len(table) < 2 {
+	if len(table) < 100 {
 		t.Fatalf("verification table has %d leaves", len(table))
 	}
 

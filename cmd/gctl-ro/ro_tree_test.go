@@ -177,7 +177,7 @@ var proxyExportGroups = []string{}
 func TestExcludeFromROLeavesAreAbsent(t *testing.T) {
 	excluded := excludedFromRO()
 
-	wants := []string{}
+	wants := []string{"ai subscription export", "ai approval export"}
 
 	for _, want := range wants {
 		found := false
@@ -375,6 +375,48 @@ func TestAuditRunBites(t *testing.T) {
 		if got := len(auditRun("ai x", c.res, c.requests)) > 0; got != c.bad {
 			t.Errorf("%s: flagged=%v, want %v", c.name, got, c.bad)
 		}
+	}
+}
+
+// TestROExplainReadsThroughTheGuard: gctl-ro has ai explain, and
+// its two log searches (POSTs on the read-only allow-list) and the decision
+// re-read reach the fake; the explanation is printed.
+func TestROExplainReadsThroughTheGuard(t *testing.T) {
+	fake := gammafake.New(t)
+	env := []string{"GCTL_APIM_URL=" + fake.URL, "GCTL_APIM_TOKEN=" + fake.Token}
+
+	res := runRO(t, env, "ai", "explain", gammafake.ExplainTxForbid, "-o", "json")
+	if res.code != 0 {
+		t.Fatalf("gctl-ro ai explain: exit %d: %s", res.code, res.stderr)
+	}
+
+	var out struct {
+		Authz struct {
+			Decisions []struct {
+				Decision string `json:"decision"`
+			} `json:"decisions"`
+		} `json:"authz"`
+		Next []string `json:"next"`
+	}
+
+	if err := json.Unmarshal([]byte(res.stdout), &out); err != nil || len(out.Authz.Decisions) != 1 ||
+		out.Authz.Decisions[0].Decision != "FORBID" || !strings.HasPrefix(out.Next[0], "gctl-ro ") {
+		t.Fatalf("gctl-ro ai explain printed %s (%v)", res.stdout, err)
+	}
+
+	posts := 0
+
+	for _, r := range fake.Requests() {
+		switch {
+		case r.Method == http.MethodPost && roPostGuard.PostAllowed(r.Path):
+			posts++
+		case r.Method != http.MethodGet:
+			t.Errorf("forwarded %s %s", r.Method, r.Path)
+		}
+	}
+
+	if posts != 2 {
+		t.Fatalf("%d allow-listed POSTs, want the two searches", posts)
 	}
 }
 

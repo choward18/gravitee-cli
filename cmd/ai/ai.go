@@ -22,6 +22,15 @@ package ai
 import (
 	"github.com/spf13/cobra"
 
+	approvalcmd "gravitee.io/gctl/cmd/ai/approval"
+	deployablecmd "gravitee.io/gctl/cmd/ai/deployable"
+	doctorcmd "gravitee.io/gctl/cmd/ai/doctor"
+	explaincmd "gravitee.io/gctl/cmd/ai/explain"
+	observecmd "gravitee.io/gctl/cmd/ai/observe"
+	platformcmd "gravitee.io/gctl/cmd/ai/platform"
+	plugincmd "gravitee.io/gctl/cmd/ai/plugin"
+	statuscmd "gravitee.io/gctl/cmd/ai/status"
+	subscriptioncmd "gravitee.io/gctl/cmd/ai/subscription"
 	versioncmd "gravitee.io/gctl/cmd/ai/version"
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/clierr"
@@ -60,6 +69,27 @@ func newAIBaseCmd(f *factory.Factory) *cobra.Command {
 	for _, c := range versioncmd.NewCommands(f) {
 		cmd.AddCommand(c)
 	}
+
+	for _, c := range doctorcmd.NewCommands(f) {
+		cmd.AddCommand(c)
+	}
+
+	for _, c := range statuscmd.NewCommands(f) {
+		cmd.AddCommand(c)
+	}
+
+	for _, c := range explaincmd.NewCommands(f) {
+		cmd.AddCommand(c)
+	}
+
+	cmd.AddCommand(
+		platformcmd.NewPlatformCmd(f),
+		plugincmd.NewPluginCmd(f),
+		subscriptioncmd.NewSubscriptionCmd(f),
+		deployablecmd.NewDeployableCmd(f),
+		observecmd.NewObserveCmd(f),
+		approvalcmd.NewApprovalCmd(f),
+	)
 
 	acceptAll(cmd)
 
