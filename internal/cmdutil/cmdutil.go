@@ -88,12 +88,13 @@ func ResolveProductContext(f *factory.Factory, product string) error {
 		envURL = normalizeEnvURL(f, productEnvURL(product), envURL)
 
 		f.Resolved = &config.ResolvedContext{
-			Name:  "env",
-			URL:   envURL,
-			Token: envToken,
-			Type:  product,
-			Org:   envOrDefault(EnvOrg, f.Overrides.Org, config.DefaultOrg),
-			Env:   envOrDefault(EnvEnv, f.Overrides.EnvID, config.DefaultEnv),
+			Name:   "env",
+			URL:    envURL,
+			Token:  envToken,
+			Type:   product,
+			Org:    envOrDefault(EnvOrg, f.Overrides.Org, config.DefaultOrg),
+			Env:    envOrDefault(EnvEnv, f.Overrides.EnvID, config.DefaultEnv),
+			Domain: f.Overrides.Domain,
 		}
 
 		f.Client = client.NewHTTPClient(client.HTTPClientConfig{

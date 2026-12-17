@@ -185,8 +185,8 @@ func TestParseLoginURLDetailFlags(t *testing.T) {
 	}
 }
 
-// Regression: a secret in the query or fragment of a
-// URL never reaches the warning text.
+// Regression: a secret in the query or fragment of a URL never reaches
+// the warning text.
 func TestDroppedURLWarningNeverShowsQueryOrFragment(t *testing.T) {
 	for _, in := range []string{
 		"https://host/apim/management/organizations/DEFAULT?access_token=PROBEQSECRET#id_token=PROBEFRAG",
@@ -243,8 +243,8 @@ func TestUIPathWarningAndPrefixNotice(t *testing.T) {
 	}
 }
 
-// Regression: human output never shows userinfo,
-// query or fragment of a URL.
+// Regression: human output never shows userinfo, query or fragment of a
+// URL.
 func TestDisplayURL(t *testing.T) {
 	tests := map[string]string{
 		"":                "",
