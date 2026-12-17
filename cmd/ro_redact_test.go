@@ -179,11 +179,10 @@ func execRootWith(t *testing.T, ro bool, prep func(*factory.Factory), args ...st
 	return out.String(), errb.String(), code
 }
 
-// TestCorpusOnGctlRO is the acceptance: the secret corpus runs
-// on gctl-ro apim api get -o json, apim api export, apim api-key list and am
-// token list (JSON is its only output) against mocks. gctl-ro prints no canary in any format;
-// the same command in gctl does (the control, and the pin that gctl is
-// unchanged).
+// TestCorpusOnGctlRO is the acceptance: the secret corpus runs on gctl-ro apim api get
+// -o json, apim api export, apim api-key list and am token list (JSON is its only output)
+// against mocks. gctl-ro prints no canary in any format; the same command in gctl does (the
+// control, and the pin that gctl is unchanged).
 func TestCorpusOnGctlRO(t *testing.T) {
 	docs, canaries := roCorpus(t)
 	srv := fakeAPIMAndAM(t, docs)
@@ -200,8 +199,8 @@ func TestCorpusOnGctlRO(t *testing.T) {
 		{"apim", "api-key", "list", "--api", "api-1", "--subscription", "sub-1", "-o", "yaml"},
 		{"apim", "api-key", "list", "--api", "api-1", "--subscription", "sub-1", "-o", "id"},
 		{"apim", "api-key", "list", "--api", "api-1", "--subscription", "sub-1", "--all"},
-		// am token list has no -o flag in this build: it prints a table
-		// that masks the token itself. Its JSON path is covered below.
+		// am token list prints a table that masks the token itself. Its
+		// JSON path is covered below.
 		{"am", "token", "list", "--user", "u-1"},
 	}
 
@@ -227,9 +226,8 @@ func TestCorpusOnGctlRO(t *testing.T) {
 		})
 	}
 
-	// The read-only spec names "am token list -o json". The am subtree registers no
-	// -o flag, so its JSON branch (PrintDetail of the raw body) is reached
-	// here by setting the format on the factory, as a future -o flag would.
+	// the read-only spec names "am token list -o json";
+	// its JSON branch is reached here by setting the format on the factory.
 	asJSON := func(f *factory.Factory) { f.OutputFormat = printer.FormatJSON }
 	tokenList := []string{"am", "token", "list", "--user", "u-1"}
 
@@ -241,11 +239,12 @@ func TestCorpusOnGctlRO(t *testing.T) {
 	}
 
 	// Control: in gctl the same commands still print what the server sent
-	// ("the rw gctl behaviour is unchanged").
+	// ("the rw gctl behaviour is unchanged"). apim api-key list
+	// left this list: gctl masks the key too (one rule for secrets
+	// in output); TestAPIKeyListMasksInBothBinaries pins it.
 	for _, args := range [][]string{
 		{"apim", "api", "get", "api-1", "-o", "json"},
 		{"apim", "api", "export", "api-1"},
-		{"apim", "api-key", "list", "--api", "api-1", "--subscription", "sub-1"},
 	} {
 		stdout, _, code := execRoot(t, false, args...)
 		if code != 0 || len(canaries.FindIn(stdout)) == 0 {
@@ -253,8 +252,10 @@ func TestCorpusOnGctlRO(t *testing.T) {
 		}
 	}
 
-	if stdout, _, code := execRootWith(t, false, asJSON, tokenList...); code != 0 || len(canaries.FindIn(stdout)) == 0 {
-		t.Errorf("gctl am token list (json): exit %d and no canary; the control must show the raw value", code)
+	// am token list now has -o json and masks the token value
+	// in both binaries (one rule for secrets in output).
+	if stdout, _, code := execRootWith(t, false, asJSON, tokenList...); code != 0 || len(canaries.FindIn(stdout)) != 0 {
+		t.Errorf("gctl am token list (json): exit %d or a canary; the token value must be masked", code)
 	}
 }
 
@@ -356,6 +357,40 @@ func TestROTopLevelErrorIsRedacted(t *testing.T) {
 
 		if run(cmd, f, args) == 0 || len(c.FindIn(errb.String())) == 0 {
 			t.Errorf("gctl %s: the control must print the raw server answer: %q", name, errb.String())
+		}
+	}
+}
+
+// TestAPIKeyListMasksInBothBinaries: the write binary masks
+// the API key in every format too, and keeps the key id.
+func TestAPIKeyListMasksInBothBinaries(t *testing.T) {
+	docs, canaries := roCorpus(t)
+	srv := fakeAPIMAndAM(t, docs)
+	roEnv(t, srv.URL)
+
+	for _, ro := range []bool{false, true} {
+		for _, format := range []string{"table", "json", "yaml", "id"} {
+			stdout, stderr, code := execRoot(t, ro, "apim", "api-key", "list", "--api", "api-1", "--subscription", "sub-1", "-o", format)
+			if code != 0 || len(canaries.FindIn(stdout+stderr)) > 0 {
+				t.Errorf("ro=%t -o %s: exit %d, %d canaries", ro, format, code, len(canaries.FindIn(stdout+stderr)))
+			}
+		}
+	}
+
+	// gctl commands --json marks the field secret (both binaries).
+	for _, ro := range []bool{false, true} {
+		stdout, _, code := execRoot(t, ro, "commands", "--json", "--prefix", "apim api-key list")
+
+		var infos []struct {
+			SecretOutputFields []struct {
+				Path   string `json:"path"`
+				Secret bool   `json:"secret"`
+			} `json:"secretOutputFields"`
+		}
+
+		if err := json.Unmarshal([]byte(stdout), &infos); code != 0 || err != nil || len(infos) != 1 ||
+			len(infos[0].SecretOutputFields) != 1 || infos[0].SecretOutputFields[0].Path != "data[].key" || !infos[0].SecretOutputFields[0].Secret {
+			t.Errorf("ro=%t commands --json: exit %d %v %s", ro, code, err, stdout)
 		}
 	}
 }

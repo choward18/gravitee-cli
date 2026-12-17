@@ -114,6 +114,22 @@ jobs:
           destination: coverage/cover.out
       - go/save-build-cache:
           checksum: '{{ checksum "/tmp/gomod_checksum.md5" }}'
+  job-test-agentux:
+    docker:
+      - image: cimg/go:<< pipeline.parameters.go-version >>-node
+    steps:
+      - checkout
+      - run:
+          name: Generate cache keys for Go tools
+          command: find . -name go.mod -exec md5sum {} \; | sort -k 2 > /tmp/gomod_checksum.md5
+      - go/load-mod-cache:
+          checksum: '{{ checksum "/tmp/gomod_checksum.md5" }}'
+      - go/load-build-cache:
+          checksum: '{{ checksum "/tmp/gomod_checksum.md5" }}'
+      - run:
+          name: Run agent-UX tests (gctl ai, replay fake server)
+          command: make test-agentux
+
   job-govulncheck:
     docker:
       - image: cimg/go:<< pipeline.parameters.go-version >>-node
@@ -230,6 +246,8 @@ workflows:
           name: Run unit tests
           requires:
             - Install Go tools
+      - job-test-agentux:
+          name: Run agent-UX tests
       - job-govulncheck:
           name: Scan for vulnerabilities
       - job-e2e:

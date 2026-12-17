@@ -22,16 +22,39 @@ package ai
 import (
 	"github.com/spf13/cobra"
 
+	a2aproxycmd "gravitee.io/gctl/cmd/ai/a2aproxy"
+	agentcmd "gravitee.io/gctl/cmd/ai/agent"
+	apitoolcmd "gravitee.io/gctl/cmd/ai/apitool"
+	applicationcmd "gravitee.io/gctl/cmd/ai/application"
 	approvalcmd "gravitee.io/gctl/cmd/ai/approval"
+	authprofilecmd "gravitee.io/gctl/cmd/ai/authprofile"
+	authzcmd "gravitee.io/gctl/cmd/ai/authz"
+	catalogcmd "gravitee.io/gctl/cmd/ai/catalog"
+	credentialcmd "gravitee.io/gctl/cmd/ai/credential"
+	declarativecmd "gravitee.io/gctl/cmd/ai/declarative"
 	deployablecmd "gravitee.io/gctl/cmd/ai/deployable"
 	doctorcmd "gravitee.io/gctl/cmd/ai/doctor"
+	edgecmd "gravitee.io/gctl/cmd/ai/edge"
+	esmcmd "gravitee.io/gctl/cmd/ai/esm"
 	explaincmd "gravitee.io/gctl/cmd/ai/explain"
+	guardrailcmd "gravitee.io/gctl/cmd/ai/guardrail"
+	identitycmd "gravitee.io/gctl/cmd/ai/identity"
+	llmproxycmd "gravitee.io/gctl/cmd/ai/llmproxy"
+	mcpproxycmd "gravitee.io/gctl/cmd/ai/mcpproxy"
+	mcpservercmd "gravitee.io/gctl/cmd/ai/mcpserver"
+	mcpstudiocmd "gravitee.io/gctl/cmd/ai/mcpstudio"
+	modelcmd "gravitee.io/gctl/cmd/ai/model"
 	observecmd "gravitee.io/gctl/cmd/ai/observe"
 	platformcmd "gravitee.io/gctl/cmd/ai/platform"
 	plugincmd "gravitee.io/gctl/cmd/ai/plugin"
+	portalcmd "gravitee.io/gctl/cmd/ai/portal"
+	providercmd "gravitee.io/gctl/cmd/ai/provider"
+	proxyplancmd "gravitee.io/gctl/cmd/ai/proxyplan"
 	statuscmd "gravitee.io/gctl/cmd/ai/status"
 	subscriptioncmd "gravitee.io/gctl/cmd/ai/subscription"
 	versioncmd "gravitee.io/gctl/cmd/ai/version"
+	workflowtoolcmd "gravitee.io/gctl/cmd/ai/workflowtool"
+	workspacecmd "gravitee.io/gctl/cmd/ai/workspace"
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/factory"
@@ -82,13 +105,39 @@ func newAIBaseCmd(f *factory.Factory) *cobra.Command {
 		cmd.AddCommand(c)
 	}
 
+	for _, c := range declarativecmd.NewCommands(f) {
+		cmd.AddCommand(c)
+	}
+
 	cmd.AddCommand(
+		mcpproxycmd.NewMCPProxyCmd(f),
+		mcpservercmd.NewMCPServerCmd(f),
+		llmproxycmd.NewLLMProxyCmd(f),
+		a2aproxycmd.NewA2AProxyCmd(f),
+		providercmd.NewProviderCmd(f),
+		modelcmd.NewModelCmd(f),
+		agentcmd.NewAgentCmd(f),
+		catalogcmd.NewCatalogCmd(f),
+		authzcmd.NewAuthzCmd(f),
+		edgecmd.NewEdgeCmd(f),
 		platformcmd.NewPlatformCmd(f),
 		plugincmd.NewPluginCmd(f),
+		credentialcmd.NewCredentialCmd(f),
+		identitycmd.NewIdentityCmd(f),
+		mcpstudiocmd.NewMCPStudioCmd(f),
+		workflowtoolcmd.NewWorkflowToolCmd(f),
+		apitoolcmd.NewAPIToolCmd(f),
+		authprofilecmd.NewAuthProfileCmd(f),
+		workspacecmd.NewWorkspaceCmd(f),
+		portalcmd.NewPortalCmd(f),
+		proxyplancmd.NewPlanCmd(f),
 		subscriptioncmd.NewSubscriptionCmd(f),
+		applicationcmd.NewApplicationCmd(f),
 		deployablecmd.NewDeployableCmd(f),
+		guardrailcmd.NewGuardrailCmd(f),
 		observecmd.NewObserveCmd(f),
 		approvalcmd.NewApprovalCmd(f),
+		esmcmd.NewESMCmd(f),
 	)
 
 	acceptAll(cmd)

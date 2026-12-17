@@ -38,6 +38,7 @@ var compatEnvelopes = map[string][]string{
 		"testdata/list.truncated.golden.json", "testdata/list.empty.golden.json",
 	},
 	"action":       {"testdata/action.stopped.golden.json"},
+	"applyresult":  {"../../cmd/ai/declarative/testdata/apply-dry-run.golden.json"},
 	"doctorreport": {"../doctor/testdata/report.allpass.golden.json", "../doctor/testdata/report.mixed.golden.json", "../doctor/testdata/report.skips.golden.json"},
 	"version":      {"../../cmd/ai/version/testdata/version.golden.json"},
 	"capabilities": {"../../cmd/ai/version/testdata/capabilities.golden.json"},

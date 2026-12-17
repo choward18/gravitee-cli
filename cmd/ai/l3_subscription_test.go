@@ -20,11 +20,6 @@ import (
 	"strconv"
 )
 
-// l3V2APIMCP is the v2 API detail every platform proxy leaf reads for its
-// type.
-const l3V2APIMCP = `{"id": "a1", "type": "MCP_PROXY", "name": "{{jwt}}", "description": "{{bearer}}",
-	"endpointGroups": [{"endpoints": [{"configuration": {"upstreamAuth": {"token": "{{secret}}"}}}]}]}`
-
 // L3 canary cases for `ai subscription`. The AIM detail carries the
 // plaintext API key under apiKeys[].key, which the generic deny-list
 // does not mask: the area code must.
