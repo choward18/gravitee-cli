@@ -438,4 +438,8 @@ var verifiedOn = map[string]string{
 	"ai workflow-tool publish":               "4.14.3",
 	"ai workflow-tool update":                "4.14.3",
 	"ai workflow-tool validate":              "4.14.3",
+	"deploy check":                           "local",
+	"deploy diff":                            "local",
+	"deploy template get":                    "local",
+	"deploy template list":                   "local",
 }

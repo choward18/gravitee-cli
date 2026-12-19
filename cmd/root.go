@@ -24,6 +24,7 @@ import (
 	amcmd "gravitee.io/gctl/cmd/am"
 	apimcmd "gravitee.io/gctl/cmd/apim"
 	contextcmd "gravitee.io/gctl/cmd/context"
+	deploycmd "gravitee.io/gctl/cmd/deploy"
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/factory"
 	"gravitee.io/gctl/internal/printer"
@@ -68,6 +69,7 @@ func newRootCmd(version string) (*cobra.Command, *factory.Factory) {
 	cmd.AddCommand(apimcmd.NewAPIMCmd(f))
 	cmd.AddCommand(amcmd.NewAMCmd(f))
 	cmd.AddCommand(aigroup.NewAICmd(f))
+	cmd.AddCommand(deploycmd.NewDeployCmd(f))
 	cmd.AddCommand(newCommandsCmd(f, func() *cobra.Command { return NewRootCmdRO(version) }))
 
 	return cmd, f
@@ -113,6 +115,7 @@ func newRootCmdRO(version string) (*cobra.Command, *factory.Factory) {
 	cmd.AddCommand(apimcmd.NewAPIMCmdRO(f))
 	cmd.AddCommand(amcmd.NewAMCmdRO(f))
 	cmd.AddCommand(aigroup.NewAICmdRO(f))
+	cmd.AddCommand(deploycmd.NewDeployCmdRO(f))
 	cmd.AddCommand(newCommandsCmd(f, nil))
 
 	return cmd, f
