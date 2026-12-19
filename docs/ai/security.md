@@ -29,12 +29,25 @@ needed.
 
 ## Redaction
 
-- Secrets are redacted in every output format: tokens, passwords, API keys, client secrets, stored credential
-  values, and values under secret-looking keys. A redacted value prints as `********`. `secret://` references and
-  expression-language references are kept, so an export can be applied again.
-- One exception, kept from upstream gctl: in the write binary, `gctl apim api get` and `gctl apim api export` print
-  the upstream credentials an API definition holds (endpoint API keys, header tokens) in plain text. Agents should
-  read API definitions with `gctl-ro` (which masks them) or with `gctl ai … get`.
+- Both binaries redact secrets in everything they print, for `apim`, `am` and `ai`, in every output format (table,
+  `--wide` columns, json, yaml, id) and on stderr (the `Error:` line carries the server's answer): tokens, passwords,
+  API keys, client secrets, endpoint and header credentials, private keys, stored credential values, and values
+  under secret-looking keys. A redacted value prints as `********`. `secret://` references and expression-language
+  references are kept. The same rules apply in `gctl` and `gctl-ro`: the `internal/redact` rules on the data, then
+  the shape rules (an API key's `key`, keystore passwords, an encrypted property's value, an HMAC JWT key) and a
+  text pass over whatever a command writes directly.
+- A file you name keeps the values the server returned, so a round trip works: `apim api export -f <file>` and
+  `am domain export -f <file>` write a file with mode `0600` (`gctl-ro` writes the redacted document there too).
+  `ai export` writes `SECRET_` placeholders in place of secrets, to stdout or a file alike. `apim api promote`
+  copies the API to its target without printing it. An export saved from stdout is redacted:
+  `apim`/`am` commands that read a JSON file (`-f` or stdin) refuse one that still holds `********` (exit `2`, with
+  the paths) instead of storing the mask as the credential.
+- `--show-secrets` (`gctl` only) turns the redaction of printed output off for one run. It escalates the run to
+  `dangerous` (`escalatesTo` in `gctl commands --json`) but needs no confirm token. With `GCTL_AGENT` set, stdout
+  goes to a new file with mode `0600` under `~/.gctl/secrets` and only `{path, bytes}` is printed; stderr stays
+  redacted. `gctl-ro` refuses the flag (exit `2`). It does not reveal what a command masks itself (the secret
+  output fields below, values `gctl ai` masks when it reads them): use the command that writes that secret to a
+  file.
 - Commands that write never send a value that reads back masked: they refuse the input (exit `2`) and ask for the
   real value.
 - Secrets go in through files or stdin (`--secret-stdin`, `--token-stdin`, `--auth-header-stdin`), never as flag
@@ -46,14 +59,28 @@ needed.
   `am app create|get|update|change-type|settings|secret`, `apim application get|create|update` (an OAuth/DCR
   application's `settings.oauth.clientSecret`) and `am token list|create`, `am org user-token list|create` (a
   management API token) mask the API key, client secret or token. A secret the server shows only once (a new client
-  secret, a renewed key, a new AM token) goes to a new `0600` file under `~/.gctl/secrets` when no `--secret-file` is
-  given, and the path is printed on stderr, so it is never lost. `gctl commands --json` lists
+  secret, a renewed key, a new AM token, a token `apim|am auth bootstrap` mints without `--save`) goes to a new
+  `0600` file under `~/.gctl/secrets` when no `--secret-file` is given, and the path is printed on stderr, so it is
+  never lost. `gctl commands --json` lists
   those fields as `secretOutputFields: [{path, secret: true}]`. `am app create|update --client-secret-stdin` take a
   chosen client secret from stdin (`--client-secret` still works on create but warns).
 - A schema document (`ai plugin schema`, `apim plugin schema`, `ai esm connection schema`, `ai llm-proxy schema`)
   names fields and holds no secret: the `default`, `examples`, `const` and `enum` values of a secret-named
   property are masked, and so is any other string it holds directly that is not schema vocabulary (an `x-value`);
   the `key` of an object shaped like an API key is masked too. `gctl-ro` prints the same document as `gctl`.
+  An OpenAPI or Swagger document, including one stored as a string (an inline content resource), is redacted
+  the same way, with two stricter rules: a credential written as an assignment in its text (`password=…`,
+  `api_key: …`) is masked when the value is 12 characters or more and not a placeholder such as `<your key>`,
+  and an object under a secret-named key that is not a schema, parameter or security scheme is masked whole.
+- Some configuration names secrets without holding one, and keeps its value: a PII label catalogue
+  (`catalogLabels`, `mapping` in the configuration of a token classification resource: labels such as `PASSWORD`
+  mapped to a category constant of capital letters and `_`), and a header or parameter name that ends in an
+  identifier key (`retrieval_context_key`, `cache_key`, `key_id`) unless the rest of the name is secret
+  (`session_cache_key`). The name rule applies to name/value and key/value parameters, header maps and JSON Patch
+  paths alike; a primary key (`primaryKey`, `X-Primary-Key`) or another context key is a credential. Value
+  patterns (provider keys such as `sk-`, `xai-`, `gsk_`, JWTs, URL passwords) still apply inside them.
+- `ai export` writes a subscription's metadata value as a `SECRET_` placeholder when its key names a credential or
+  the value is 12 characters or more without a space: flows read per-consumer upstream keys from it.
 - `--debug` prints HTTP methods, paths and status codes, never bodies.
 - Server text in an error appears only in the envelope's `serverMessage`. Terminal control characters and invisible
   characters are escaped in every output, so a hostile name cannot rewrite your terminal or inject a line.
@@ -64,7 +91,8 @@ needed.
 
 `gctl-ro` is a separate binary that holds only commands whose **max tier is read**. It also:
 
-- redacts the output of every product, `gctl-ro apim` and `gctl-ro am` included;
+- redacts the output of every product, `gctl-ro apim` and `gctl-ro am` included, and has no way to turn it off
+  (`--show-secrets` is a usage error, exit `2`);
 - refuses the reads that carry upstream credentials or bulk personal data (for example `mcp-proxy export`,
   `llm-proxy export`, `a2a-proxy export`, `mcp-server export`);
 - sends a `POST` only for the reads that check a text you send and store nothing (`authz policy validate`,

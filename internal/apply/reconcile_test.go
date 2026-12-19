@@ -233,7 +233,7 @@ func TestFromConsole(t *testing.T) {
 
 	auto := automation.NewClient(rec, &config.ResolvedContext{Org: "DEFAULT", Env: "DEFAULT"})
 
-	x, err := FromConsole(auto, "llm-proxy", uuid, "")
+	x, err := FromConsole(auto, "llm-proxy", "", uuid, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +247,7 @@ func TestFromConsole(t *testing.T) {
 		t.Fatalf("warnings = %s", warn)
 	}
 
-	if x2, err := FromConsole(auto, "mcp-proxy", uuid, "my-mcp"); err != nil || x2.Kind != "McpProxy" || x2.Key != "my-mcp" {
+	if x2, err := FromConsole(auto, "mcp-proxy", "", uuid, "my-mcp"); err != nil || x2.Kind != "McpProxy" || x2.Key != "my-mcp" {
 		t.Fatalf("mcp export: %v %+v", err, x2)
 	}
 
@@ -255,11 +255,11 @@ func TestFromConsole(t *testing.T) {
 		t.Fatal("an export wrote")
 	}
 
-	if _, err := FromConsole(auto, "teapot", uuid, ""); codeOf(err) != 2 {
+	if _, err := FromConsole(auto, "teapot", "", uuid, ""); codeOf(err) != 2 {
 		t.Fatalf("unknown type: %v", err)
 	}
 
-	if _, err := FromConsole(auto, "llm-proxy", "../x", ""); codeOf(err) != 2 {
+	if _, err := FromConsole(auto, "llm-proxy", "", "../x", ""); codeOf(err) != 2 {
 		t.Fatalf("bad id: %v", err)
 	}
 }
@@ -368,12 +368,12 @@ func TestExportedMaskedSecretsBecomeEnvPlaceholders(t *testing.T) {
 
 	auto := automation.NewClient(rec, &config.ResolvedContext{Org: "DEFAULT", Env: "DEFAULT"})
 
-	x, err := FromConsole(auto, "llm-proxy", uuid, "")
+	x, err := FromConsole(auto, "llm-proxy", "", uuid, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	const env = "SECRET_ENDPOINTGROUPS_0_ENDPOINTS_0_CONFIGURATION_AUTHENTICATION_APIKEY"
+	const env = "SECRET_API_V4_DEFINITION_SUPPORT_LLM_ENDPOINTGROUPS_0_ENDPOINTS_0_CONFIGURATION_AUTHENTICATION_APIKEY"
 
 	warn := strings.Join(x.Warnings, "\n")
 	if !strings.Contains(warn, "valueFrom.env "+env) || !strings.Contains(warn, "/state is exported as STOPPED") {
@@ -401,17 +401,17 @@ func TestExportedMaskedSecretsBecomeEnvPlaceholders(t *testing.T) {
 		t.Fatalf("plan = %+v", res.Items[0])
 	}
 
-	p, err := FromConsole(auto, "provider", "p-1", "other")
+	p, err := FromConsole(auto, "provider", "", "p-1", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	pw := strings.Join(p.Warnings, "\n")
-	if !strings.Contains(pw, "--hrid does not apply to Provider") || !strings.Contains(pw, "SECRET_CONNECTION_TARGETURI") {
+	if !strings.Contains(pw, "--hrid does not apply to Provider") || !strings.Contains(pw, "SECRET_PROVIDER_PROV_CONNECTION_TARGETURI") {
 		t.Fatalf("provider warnings = %s", pw)
 	}
 
-	if strings.HasPrefix(placeholderEnv("/gctl/x"), "GCTL_") {
+	if strings.HasPrefix(placeholderEnv("", "", "/gctl/x"), "GCTL_") {
 		t.Fatal("a placeholder may start with GCTL_")
 	}
 }
@@ -500,5 +500,66 @@ func TestGuardrailETag(t *testing.T) {
 		if got != tc.want || (tc.want == "") != (err != nil) {
 			t.Errorf("guardrailETag(%v) = %q, %v; want %q", tc.in, got, err, tc.want)
 		}
+	}
+}
+
+// An environment with no edge configuration yet (404 "No edge
+// configuration for environment"): the plan is a create, dangerous, whose
+// reason says the first save locks gatewayUrl and reactorUrl; the confirmed
+// create is the first-save PUT, after which a second diff is a noop. Any
+// other 404 stays an error.
+func TestEdgeConfigurationFirstSave(t *testing.T) {
+	stack := newMemStack()
+	stack.edge = nil
+
+	set := func() *Set {
+		return loadYAML(t, map[string]string{"e.yaml": "apiVersion: gctl.gravitee.io/v1alpha1\nkind: EdgeConfiguration\nspec:\n" +
+			"  gatewayUrl: https://gw.example.com\n  reactorUrl: https://reactor.example.com\n  shadowAi: {domains: []}\n"})
+	}
+
+	e, rec := engineOn(stack)
+	res := planOf(t, e, set())
+
+	it := res.Items[0]
+	if it.Action != ActionCreate || it.Tier != cmdmeta.TierDangerous || !strings.Contains(strings.Join(it.TierReasons, "; "), edgeFirstSave) {
+		t.Fatalf("item = %+v", it)
+	}
+
+	plan, err := e.ConfirmPlan(res, "ai apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(plan.Items) != 1 || plan.Items[0].Method != "PUT" || !strings.Contains(plan.Items[0].Description, "first save") ||
+		!strings.Contains(strings.Join(plan.Notes, "\n"), "gatewayUrl and reactorUrl lock after it") {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	if got := mutating(rec); len(got) != 0 {
+		t.Fatalf("the plan wrote %v", got)
+	}
+
+	e.Run(res, false)
+
+	if it.Status != StatusApplied || stack.edge["gatewayUrl"] != "https://gw.example.com" {
+		t.Fatalf("status %s (%s), edge %v", it.Status, it.Error, stack.edge)
+	}
+
+	if got := mutating(rec); len(got) != 1 || got[0] != "PUT "+gammaEnv+"modules/edge/configuration" {
+		t.Fatalf("writes = %v", got)
+	}
+
+	e2, _ := engineOn(stack)
+	if it2 := planOf(t, e2, set()).Items[0]; it2.Action != ActionNoop {
+		t.Fatalf("second diff = %+v", it2)
+	}
+
+	// A 404 that is not "no edge configuration" (no edge module) is an error.
+	other := &edgeBackend{rest: automation.NewClient(client.NewRecordingClient(&client.FakeClient{GetFunc: func(string) ([]byte, error) {
+		return nil, client.MapHTTPError(404, []byte(`{"message":"not found"}`))
+	}}), &config.ResolvedContext{Org: "DEFAULT", Env: "DEFAULT"}).REST()}
+
+	if _, _, ferr := other.Find(&Doc{Kind: "EdgeConfiguration"}); ferr == nil {
+		t.Fatal("an unrelated 404 planned a create")
 	}
 }

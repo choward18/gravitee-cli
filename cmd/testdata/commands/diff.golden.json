@@ -6,7 +6,8 @@
     "dryRun": "none",
     "examples": [
       "gctl ai diff -f stack/ -o json",
-      "gctl ai diff -f stack/ --exit-code"
+      "gctl ai diff -f stack/ --exit-code",
+      "gctl ai diff -f exported/ --lint=warn -o json"
     ],
     "flags": [
       {
@@ -26,7 +27,25 @@
         "required": true,
         "shorthand": "f",
         "type": "stringArray",
-        "usage": "Manifest file, directory (non-recursive *.yaml|*.yml|*.json) or - for stdin; repeatable"
+        "usage": "Manifest file, directory (*.yaml|*.yml|*.json, sub-directories included, sorted by path) or - for stdin; repeatable"
+      },
+      {
+        "default": "error",
+        "enum": [],
+        "inherited": false,
+        "name": "lint",
+        "required": false,
+        "type": "string",
+        "usage": "How client lint errors count: error (every item is still planned and read, no server dry run is sent, then exit 7) or warn (report them as warnings)"
+      },
+      {
+        "default": "false",
+        "enum": [],
+        "inherited": false,
+        "name": "no-recursive",
+        "required": false,
+        "type": "bool",
+        "usage": "Read only the files directly in each -f directory"
       },
       {
         "default": "false",
@@ -115,6 +134,16 @@
         "shorthand": "q",
         "type": "bool",
         "usage": "Suppress output on success (errors still go to stderr)"
+      },
+      {
+        "default": "false",
+        "enum": [],
+        "escalatesTo": "dangerous",
+        "inherited": true,
+        "name": "show-secrets",
+        "required": false,
+        "type": "bool",
+        "usage": "Print secret values in clear instead of masking them (dangerous; with GCTL_AGENT set, stdout goes to a new 0600 file under ~/.gctl/secrets and only its path is printed)"
       }
     ],
     "hidden": false,

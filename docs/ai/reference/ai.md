@@ -39,6 +39,11 @@ Create or update resources from manifests
 
 Create or update resources from manifests, in dependency and rank order.  
   
+-f &lt;dir&gt; reads the directory's *.yaml, *.yml and *.json files and those of its sub-directories  
+(sorted by path; directories starting with a dot and symlinked directories are skipped); each  
+item's source is its path below &lt;dir&gt;. --no-recursive reads only the directory's own files. diff  
+reads directories the same way; delete -f &lt;dir&gt; reads only the directory's own files.  
+  
 Automation kinds (ApiV4Definition incl. LLM_PROXY and A2A_PROXY, McpProxy, CatalogMcpServer,  
 Authz*, Application, Subscription, Dictionary, SharedPolicyGroup, Portal*, ...) are upserted by  
 hrid through the Automation API. Objects created this way are managed by Automation (origin  
@@ -47,9 +52,17 @@ KUBERNETES) and are read-only in the console; apply never adopts an object made 
 Client-reconcile kinds (apiVersion gctl.gravitee.io/v1alpha1: AuthProfile, Provider, Guardrail,  
 WorkflowTool, EdgeConfiguration) are read by their natural key, compared and written  
 through the module APIs: not atomic, and without a server dry run (EdgeConfiguration excepted).  
+On an environment with no edge configuration yet, an EdgeConfiguration plans a create: its PUT is  
+the first save (as 'gctl ai edge config apply' does it), dangerous like every edge change, and the  
+plan says that gatewayUrl and reactorUrl lock after it.  
 A Guardrail update is a conditional PUT: apply sends the version it has just read as If-Match  
 (the server answers 428 without one), so a guardrail changed in between fails the item instead  
-of being overwritten.  
+of being overwritten. A Provider's connection is written and compared in its write shape: an  
+anthropic connection is sent with anthropicVersion (its read-back says apiVersion), and a manifest  
+may use either key, so a second diff is a noop.  
+  
+A Subscription references its plan by planHrid; when its API is declared in the same set, a  
+planHrid that names none of that API's plans is refused before any request (exit 2).  
   
 Subscription has no server dry run: the server stores a subscription sent with dryRun=true, so  
 --dry-run and diff --server never send one (it is compared client-side only). The same holds for  
@@ -79,6 +92,9 @@ An unchanged document sends no write at all, so a second apply makes zero writes
 reference another document's object with valueFrom {ref: {kind, name, field}}; secrets come from  
 valueFrom {file|env} or secret:// references, never inline. valueFrom.file is a path relative to  
 the manifest that stays in its directory (no symlink); valueFrom.env never reads GCTL_* variables.  
+A SECRET_* variable is an export placeholder (SECRET_&lt;KIND&gt;_&lt;HRID&gt;_&lt;PATH&gt;, see 'gctl ai export  
+--help') and belongs to one object: apply and diff refuse one that two objects read (exit 2), so one  
+value never reaches several upstreams by accident; to share a value on purpose, use another name.  
   
 The plan tier is write, raised to dangerous by any security-reducing change, declared or caused by  
 an omitted field: an update that changes an API's plans, flows, endpoints, resources, CORS  
@@ -99,12 +115,26 @@ A dangerous plan needs --confirm &lt;token&gt; from --dry-run or the exit-2 enve
 A flow or step condition is an EL template ({#...}); one that does not evaluate to true, including  
 one the gateway cannot parse, skips its step without an error, so test every deny rule. Worked  
 examples: 'gctl apim api update --help'. apply and diff lint conditions and plan selection rules  
-before any request (a light check, not an EL parser): APPLY-010 a value that is not one {#...}  
-template (leading text or space, {!(...)}, unbalanced braces) is an error on a condition, because  
-the gateway skips it and a deny rule fails open, and a warning on a selection rule (the plan is  
-never selected); APPLY-011 an unknown #root; APPLY-012 #request.method.name() (use toString());  
-APPLY-013 a JWT plan's selectionRule that reads JWT claims (they are extracted after plan  
-selection, so every call gets 401: check iss/aud in a flow condition instead).  
+before any request (a light check, not an EL parser): APPLY-010 a value that is not one EL  
+template is an error on a condition, because the gateway skips it and a deny rule fails open, and  
+a warning on a selection rule (the plan is never selected). The gateway starts a template at {#,  
+{( or {T( (spaces after the brace allowed), so {(#a && !#b)} is one; {!(...)} is text to it, and  
+so is a value with leading text or space, text after the closing brace, or unbalanced quotes,  
+braces, parentheses or brackets. APPLY-011 an unknown #root; APPLY-012 #request.method.name()  
+(use toString()); APPLY-013 a JWT plan's selectionRule that reads JWT claims (they are extracted  
+after plan selection, so every call gets 401: check iss/aud in a flow condition instead).  
+  
+A lint error stops apply before any request. --lint=warn reports lint errors as warnings  
+instead ("accepted": true on the finding), and an item created or updated despite one is  
+dangerous (tierReasons names the rules), so it needs --confirm. A literal secret (APPLY-005) and  
+an unconditional permit (GAPL-010, see --allow-broad-permit) stay errors.  
+  
+APPLY-007: an AuthProfile that does not exist yet needs credentials, which the server never  
+returns. The plan (apply, apply --dry-run and diff) refuses a create without them with exit 7  
+before any write, and the finding says to add credentials with valueFrom {env|file}; it stays an  
+error under --lint=warn. An update needs none: the stored credentials are kept. A secret field  
+taken whole from one valueFrom {env|file} (an export's SECRET_AUTH_PROFILE_&lt;NAME&gt;_CREDENTIALS)  
+holds the object as JSON; any other value is refused (exit 2) without printing it.  
   
 --dry-run (and diff --server) sends the resolved manifests, secrets included, to the server's dry  
 run, which may contact the upstreams they name (a catalog MCP server's discovery).  
@@ -133,7 +163,9 @@ gctl ai apply
 | `--continue-on-error` | bool |  | Keep applying the remaining items after a failure |
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
 | `--exit-code` | bool |  | Exit 10 when changes are planned or the server keeps security-relevant fields the manifests omit |
-| `-f`, `--filename` | stringArray |  | Manifest file, directory (non-recursive *.yaml\|*.yml\|*.json) or - for stdin; repeatable **Required.** |
+| `-f`, `--filename` | stringArray |  | Manifest file, directory (*.yaml\|*.yml\|*.json, sub-directories included, sorted by path) or - for stdin; repeatable **Required.** |
+| `--lint` | string | `error` | How client lint errors count: error (stop before any request) or warn (report them as warnings; an item created or updated despite one is dangerous) |
+| `--no-recursive` | bool |  | Read only the files directly in each -f directory |
 | `--prune-fields` | bool |  | Reset the fields the server holds and the manifests omit (sent empty; makes the plan dangerous) |
 | `--sync-margin` | duration | `10s` | How long after a deployment a gateway heartbeat counts as synced |
 | `--timeout` | duration | `1m0s` | Maximum time --wait-gateways waits per API |
@@ -230,7 +262,12 @@ manifests omit (a plan's selectionRule or security, a flow, a condition, TLS, CO
 payload logging): the gateway still enforces it, so a CI drift gate fails on it.  
   
 diff reads only: it never writes. With --server it also runs the server dry run (Automation  
-PUT ?dryRun=true, edge _validate) to collect findings; gctl-ro refuses --server.
+PUT ?dryRun=true, edge _validate) to collect findings; gctl-ro refuses --server.  
+  
+diff plans every item even when some fail the client lint (see 'gctl ai apply --help') or cannot  
+be planned: each item lists its own lint findings and error, summary.blocked counts the items  
+with a lint error, and diff then exits 7 (lint) or with the first item's error. --lint=warn  
+reports lint errors as warnings, so the exit code reflects the changes only.
 
 ```text
 gctl ai diff
@@ -245,7 +282,9 @@ gctl ai diff
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--exit-code` | bool |  | Exit 10 when changes exist or the server keeps security-relevant fields the manifests omit |
-| `-f`, `--filename` | stringArray |  | Manifest file, directory (non-recursive *.yaml\|*.yml\|*.json) or - for stdin; repeatable **Required.** |
+| `-f`, `--filename` | stringArray |  | Manifest file, directory (*.yaml\|*.yml\|*.json, sub-directories included, sorted by path) or - for stdin; repeatable **Required.** |
+| `--lint` | string | `error` | How client lint errors count: error (every item is still planned and read, no server dry run is sent, then exit 7) or warn (report them as warnings) |
+| `--no-recursive` | bool |  | Read only the files directly in each -f directory |
 | `--prune-fields` | bool |  | Show the diff of apply --prune-fields |
 | `--server` | bool |  | Also run the server dry run |
 
@@ -254,9 +293,10 @@ gctl ai diff
 ```bash
 gctl ai diff -f stack/ -o json
 gctl ai diff -f stack/ --exit-code
+gctl ai diff -f exported/ --lint=warn -o json
 ```
 
-**Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `8` UNSUPPORTED, `9` TRANSIENT
+**Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
 
 ## gctl ai doctor
 
@@ -333,20 +373,51 @@ Export one object as a manifest that apply accepts: a GKO-compatible manifest (-
 the default) or a bare spec (--format spec), YAML unless -o json.  
   
 &lt;Kind&gt; &lt;hrid&gt; reads an Automation-managed object (or a gctl reconcile kind by its natural key).  
---from-console &lt;type&gt; &lt;id&gt; reads a console-made object (llm-proxy, mcp-proxy, a2a-proxy, provider,  
-workflow-tool, guardrail) through the module API and translates it, best effort.  
+--from-console &lt;type&gt; &lt;id&gt; reads a console-made object through the management or module API and  
+translates it, best effort: llm-proxy, a2a-proxy and api (any v4 API) give an ApiV4Definition,  
+mcp-proxy an McpProxy, application an Application (not an agent application: its owner, members  
+and metadata are not exported), subscription a Subscription (--parent &lt;apiId&gt;; it names its API,  
+plan and application by the hrids their own exports carry; API keys are never exported, a note in  
+the manifest says so; a metadata value under a credential-named key, or one of 12 characters or  
+more without a space, becomes a SECRET_ placeholder), mcp-server a CatalogMcpServer (its stored credential becomes a SECRET_  
+placeholder; tools are discovered again from the endpoint), authz-policy an AuthzPolicy (applying  
+it deploys it) and authz-entity &lt;entityId&gt; an AuthzEntity (attributes the module reserves, with a  
+leading _, are not exported), and provider, workflow-tool and guardrail their gctl kinds.  
   
 The export is always redacted: each masked secret is replaced with a valueFrom.env placeholder  
-(SECRET_&lt;PATH&gt;) named in a warning; set those variables, or put secret:// references there, before  
-applying. A lifecycle state is exported as is: applying the manifest later sets it again.  
+named after the object and the field, SECRET_&lt;KIND&gt;_&lt;HRID&gt;_&lt;PATH&gt; (for example  
+SECRET_MCP_PROXY_ORDERS_PROXY_UPSTREAMAUTH_TOKEN; a name over 120 characters is cut and ends with  
+a hash), and named in a warning; set those variables, or put secret:// references there, before  
+applying. apply refuses a SECRET_ variable that feeds two objects. An AuthProfile's credentials are  
+never returned, so its export reads them whole from SECRET_AUTH_PROFILE_&lt;NAME&gt;_CREDENTIALS, which  
+holds the credentials object as JSON ({"type":"bearer","token":"&lt;token&gt;"} for a bearer token); or give  
+each credentials field its own valueFrom {env|file}. A plan without an hrid gets  
+one from its name (lower case, unique within the API) and loses its source id, so a Subscription  
+can reference it with planHrid; a warning lists the derived hrids. Documentation pages lose their  
+source ids the same way (a parentId becomes the parent page's parentHrid). An hrid derived for an  
+aim or authz kind (CatalogMcpServer, McpProxy, AuthzEntity, AuthzPolicy) has no '.', which those  
+modules refuse: entity id policy.read is exported as policy-read. A lifecycle state is exported as is: applying the manifest later sets it again.  
 Automation never adopts a console object, so applying a --from-console export creates a second  
-object. --hrid names an exported Automation object (llm-proxy, a2a-proxy, mcp-proxy); the  
+object. --hrid names an exported Automation object (default: from its name); the  
 reconcile kinds (provider, workflow-tool, guardrail) are keyed by their name or slug,  
 which --hrid does not change. -f &lt;file&gt; writes a new file with mode 0600 (never through a symlink;  
---force to replace an existing file).
+--force to replace an existing file).  
+  
+--all -d &lt;dir&gt; exports every object it can list, console-made or Automation-managed: auth profiles,  
+providers, applications, authz entities (not those synced from the AI catalog or AM) and policies,  
+catalog MCP servers, guardrails, v4 APIs (MCP proxies included), workflow tools, subscriptions (not  
+closed or rejected ones) and the edge configuration. It writes one manifest per object in one folder  
+per kind, named by apply order (05-application, 70-api-v4-definition, ...), and a README.md that lists  
+the objects, every SECRET_ placeholder (marked "JSON object" when its value is a whole object as JSON,  
+also named in jsonPlaceholders with -o json), every warning and everything it skipped. Subscriptions name the  
+exported hrids of their API, plan and application; two objects that derive the same hrid are told  
+apart by their source id, and a placeholder that reads the same as another object's once sanitised  
+(hrids grok.proxy and grok_proxy) ends with a hash. It only reads and never stops on one object: an object it cannot read or  
+translate, a kind it cannot list and a console object with no declarative kind is listed as skipped,  
+with the reason, and the command still exits 0. apply -f &lt;dir&gt; reads the folders.
 
 ```text
-gctl ai export (<Kind> <hrid> | --from-console <type> <id>)
+gctl ai export (<Kind> <hrid> | --from-console <type> <id> | --all -d <dir>)
 ```
 
 | Tier | Max tier | Dry run | Idempotent | gctl-ro | Surfaces | Verified on |
@@ -357,19 +428,24 @@ gctl ai export (<Kind> <hrid> | --from-console <type> <id>)
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--all` | bool |  | Export every object it can list into -d &lt;dir&gt;, one file per object |
+| `-d`, `--dir` | string |  | Directory --all writes into (created with mode 0700) |
 | `-f`, `--filename` | string | `-` | Write to this new file (- for stdout) |
 | `--force` | bool |  | Replace an existing -f file |
 | `--format` | string | `gko` | Manifest shape: gko or spec (one of: gko, spec) |
-| `--from-console` | string |  | Export a console-made object of this type: llm-proxy, mcp-proxy, a2a-proxy, provider, workflow-tool, guardrail (then give its id) |
+| `--from-console` | string |  | Export a console-made object of this type: llm-proxy, mcp-proxy, a2a-proxy, api, provider, workflow-tool, guardrail, application, subscription, mcp-server, authz-policy, authz-entity (then give its id) |
 | `--hrid` | string |  | hrid of the exported manifest (--from-console; default: from the name) |
-| `--parent` | string |  | Parent hrid of a nested kind (apiHrid or portalHrid) |
+| `--parent` | string |  | Parent hrid of a nested kind (apiHrid or portalHrid), or the API id of --from-console subscription |
 
 **Examples**
 
 ```bash
 gctl ai export ApiV4Definition my-llm-proxy
 gctl ai export --from-console llm-proxy 6c530064-0b2c-4004-9300-640b2ca00499 -f llm.yaml
+gctl ai export --from-console application 96213a18-a211-4cdc-9de6-032373a1288f
+gctl ai export --from-console subscription 5b0d6a3e-2f4c-4d7e-9a1b-3c5d7e9f1a2b --parent 6c530064-0b2c-4004-9300-640b2ca00499
 gctl ai export Subscription my-sub --parent my-api -o json
+gctl ai export --all -d ./bundle
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `8` UNSUPPORTED, `9` TRANSIENT

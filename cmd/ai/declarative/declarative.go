@@ -53,6 +53,39 @@ func addFileFlag(cmd *cobra.Command, files *[]string) {
 		"Manifest file, directory (non-recursive *.yaml|*.yml|*.json) or - for stdin; repeatable")
 }
 
+// addRecursiveFileFlags adds -f and --no-recursive (apply and diff).
+func addRecursiveFileFlags(cmd *cobra.Command, files *[]string, noRecursive *bool) {
+	cmd.Flags().StringArrayVarP(files, "filename", "f", nil,
+		"Manifest file, directory (*.yaml|*.yml|*.json, sub-directories included, sorted by path) or - for stdin; repeatable")
+	cmd.Flags().BoolVar(noRecursive, "no-recursive", false, "Read only the files directly in each -f directory")
+}
+
+// Usage of --lint: apply stops before any request on a lint error; diff
+// still plans and reads every item, then exits 7.
+const (
+	applyLintUsage = "How client lint errors count: error (stop before any request) or warn (report them as warnings; " +
+		"an item created or updated despite one is dangerous)"
+	diffLintUsage = "How client lint errors count: error (every item is still planned and read, no server dry run is " +
+		"sent, then exit 7) or warn (report them as warnings)"
+)
+
+// addLintFlag adds --lint (apply and diff) with the command's usage.
+func addLintFlag(cmd *cobra.Command, mode *string, usage string) {
+	cmd.Flags().StringVar(mode, "lint", apply.LintModeError, usage)
+}
+
+// lintWarn reads --lint.
+func lintWarn(mode string) (bool, error) {
+	switch mode {
+	case apply.LintModeError:
+		return false, nil
+	case apply.LintModeWarn:
+		return true, nil
+	default:
+		return false, clierr.Usage("--lint is error or warn, not %q", mode)
+	}
+}
+
 // withToken issues the plan's confirm token without printing the plan, so
 // a dry run can return it inside the ApplyResult (the token is
 // always shown with the plan it confirms).

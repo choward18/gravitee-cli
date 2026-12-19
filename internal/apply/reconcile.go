@@ -18,8 +18,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
+	"strings"
 
 	"gravitee.io/gctl/internal/automation"
 	"gravitee.io/gctl/internal/client"
@@ -223,13 +225,27 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// writeShaper is a backend whose read shape differs from its write shape:
+// WriteShape maps a manifest body or a read object onto the write shape, so
+// apply writes that shape and compares both sides in it (a read-back of
+// what apply wrote is then a noop).
+type writeShaper interface {
+	WriteShape(m map[string]any) map[string]any
+}
+
 // providerBackend adds the models[].pricingOverride writes (PUT
-// {AIM}/providers/{pid}/models/{id} {pricingOverride}) and compares models
-// by name.
+// {AIM}/providers/{pid}/models/{id} {pricingOverride}), compares models
+// by name, and writes and compares the connection in its write shape
+// (gamma.ProviderWriteConnection: an anthropic connection reads back its
+// version as apiVersion but is written with anthropicVersion).
 type providerBackend struct{ restBackend }
 
 func (b *providerBackend) Compare(current map[string]any) map[string]any {
-	return withModelsByName(current)
+	return withModelsByName(b.WriteShape(current))
+}
+
+func (b *providerBackend) WriteShape(m map[string]any) map[string]any {
+	return gamma.ProviderWriteShape(m)
 }
 
 func withModelsByName(m map[string]any) map[string]any {
@@ -301,7 +317,7 @@ func stripPricing(body map[string]any) (map[string]any, map[string]any) {
 }
 
 func (b *providerBackend) Create(doc *Doc, body map[string]any) (map[string]any, error) {
-	plain, prices := stripPricing(body)
+	plain, prices := stripPricing(b.WriteShape(body))
 
 	state, err := b.restBackend.Create(doc, plain)
 	if err != nil {
@@ -312,7 +328,7 @@ func (b *providerBackend) Create(doc *Doc, body map[string]any) (map[string]any,
 }
 
 func (b *providerBackend) Update(doc *Doc, id string, body map[string]any) (map[string]any, error) {
-	plain, prices := stripPricing(body)
+	plain, prices := stripPricing(b.WriteShape(body))
 
 	state, err := b.restBackend.Update(doc, id, plain)
 	if err != nil {
@@ -453,8 +469,12 @@ func (b *guardrailBackend) Update(doc *Doc, id string, body map[string]any) (map
 }
 
 // edgeBackend is the singleton edge configuration: GET/PUT
-// {EDGE}/configuration, with POST …/_validate as its dry run. It is never
-// created or deleted, and never written live in e2e.
+// {EDGE}/configuration, with POST …/_validate as its dry run. An
+// environment with none yet answers the GET with 404 "No edge
+// configuration for environment …": the plan is then a create, whose PUT
+// is the first save (as `edge config apply` does it), after which
+// gatewayUrl and reactorUrl lock. It is never deleted, and never written
+// live in e2e.
 type edgeBackend struct {
 	rest automation.REST
 }
@@ -471,16 +491,33 @@ func (b *edgeBackend) Find(*Doc) (map[string]any, string, error) {
 
 	body, err := b.rest.GetUnredacted(p)
 	if err != nil {
+		if noEdgeConfiguration(err) {
+			return nil, "", nil
+		}
+
 		return nil, "", err
 	}
 
 	return decodeObject(body), singletonKey, nil
 }
 
+// noEdgeConfiguration holds for the 404 of an environment that has no edge
+// configuration yet; any other 404 (no edge module, a wrong path) stays an
+// error.
+func noEdgeConfiguration(err error) bool {
+	var apiErr *client.APIError
+
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound &&
+		strings.Contains(strings.ToLower(string(apiErr.Body)), "no edge configuration")
+}
+
+// edgeFirstSave is the tier reason of an EdgeConfiguration create.
+const edgeFirstSave = "no edge configuration exists yet: this is its first save, and gatewayUrl and reactorUrl lock after it"
+
 func (b *edgeBackend) Compare(current map[string]any) map[string]any { return current }
 
 func (b *edgeBackend) Calls(_ *Doc, action, _ string) ([]Call, error) {
-	if action != ActionUpdate {
+	if action != ActionUpdate && action != ActionCreate {
 		return nil, nil
 	}
 
@@ -489,8 +526,20 @@ func (b *edgeBackend) Calls(_ *Doc, action, _ string) ([]Call, error) {
 	return []Call{{Method: "PUT", Path: p}}, err
 }
 
-func (b *edgeBackend) Create(*Doc, map[string]any) (map[string]any, error) {
-	return nil, errors.New("the edge configuration always exists: it is updated, never created")
+// Create is the first save of an environment with no edge configuration:
+// the PUT of the whole document, as `edge config apply` sends it.
+func (b *edgeBackend) Create(_ *Doc, body map[string]any) (map[string]any, error) {
+	p, err := b.path()
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := b.rest.PutUnredacted(p, body)
+	if err != nil {
+		return nil, err
+	}
+
+	return decodeObject(resp), nil
 }
 
 // lockedEdgeKeys lock after the first save: `edge config apply` refuses

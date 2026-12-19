@@ -82,6 +82,10 @@ func Marshal(v any) ([]byte, error) {
 func Value(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
+		if isOpenAPIDocument(t) {
+			return redactOpenAPI(t)
+		}
+
 		return redactMap(t)
 	case []any:
 		for i := range t {
@@ -158,6 +162,8 @@ func redactMap(m map[string]any) map[string]any {
 			m[k] = redactHeaderMap(val)
 		case isKeyStoreKey(k):
 			m[k] = redactKeyStore(val)
+		case k == "configuration" && isTokenClassifier(m):
+			m[k] = redactClassifierConfig(val)
 		default:
 			m[k] = Value(val)
 		}
@@ -442,4 +448,34 @@ func singleExpression(s string) bool {
 // masked value is still caught when it is about to be written back.
 func ContainsMask(s string) bool {
 	return strings.Contains(s, Mask)
+}
+
+// MaskedPaths lists, sorted, the JSON paths ("/a/0/b") of every string that
+// holds the mask, at any depth, through objects and arrays.
+func MaskedPaths(doc any) []string {
+	var paths []string
+
+	var walk func(path string, v any)
+
+	walk = func(path string, v any) {
+		switch n := v.(type) {
+		case map[string]any:
+			for k, c := range n {
+				walk(path+"/"+k, c)
+			}
+		case []any:
+			for i, c := range n {
+				walk(path+"/"+strconv.Itoa(i), c)
+			}
+		case string:
+			if ContainsMask(n) {
+				paths = append(paths, path)
+			}
+		}
+	}
+
+	walk("", doc)
+	sort.Strings(paths)
+
+	return paths
 }

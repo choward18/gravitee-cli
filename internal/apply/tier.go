@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"gravitee.io/gctl/internal/cmdmeta"
+	"gravitee.io/gctl/internal/gamma"
 )
 
 // pepPolicy is the authz enforcement step whose removal or change turns a
@@ -47,6 +48,10 @@ func tierOf(d *Doc, action string, current, body map[string]any) (string, []stri
 
 	if d.rec != nil && d.rec.Tier == cmdmeta.TierDangerous {
 		reasons = append(reasons, d.Kind+" replaces an environment-wide singleton")
+	}
+
+	if d.Kind == "EdgeConfiguration" && action == ActionCreate {
+		reasons = append(reasons, edgeFirstSave)
 	}
 
 	reasons = append(reasons, escalations(d, current, body)...)
@@ -494,6 +499,10 @@ func providerEscalations(current, body map[string]any) []string {
 	var reasons []string
 
 	if current != nil {
+		// Compare the connections in one shape (an anthropic version is
+		// read back as apiVersion and written as anthropicVersion).
+		current, body = gamma.ProviderWriteShape(current), gamma.ProviderWriteShape(body)
+
 		for _, k := range []string{"connection", "authProfileId"} {
 			if v, ok := body[k]; ok && Subset(v, current[k]) != nil {
 				reasons = append(reasons, "the provider "+k+" is replaced")

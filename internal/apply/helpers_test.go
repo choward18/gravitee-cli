@@ -108,6 +108,11 @@ func (s *memStack) Get(p string) ([]byte, error) {
 
 		return json.Marshal(map[string]any{"data": data, "pagination": map[string]any{"totalCount": len(data), "perPage": 100}})
 	case strings.HasSuffix(path, "/modules/edge/configuration"):
+		if s.edge == nil {
+			// An environment with no edge configuration yet (4.14 answer).
+			return nil, client.MapHTTPError(404, []byte(`{"httpStatus":404,"message":"No edge configuration for environment DEFAULT"}`))
+		}
+
 		return json.Marshal(s.edge)
 	}
 
@@ -255,6 +260,12 @@ func (s *memStack) putModule(path string, m map[string]any) ([]byte, error) {
 		return nil, client.MapHTTPError(404, nil)
 	}
 
+	if strings.HasSuffix(coll, "providers") {
+		if err := providerView(m); err != nil {
+			return nil, err
+		}
+	}
+
 	for i, it := range s.modules[coll] {
 		if it["id"] == id {
 			m["id"] = id
@@ -266,6 +277,26 @@ func (s *memStack) putModule(path string, m map[string]any) ([]byte, error) {
 	}
 
 	return nil, client.MapHTTPError(404, nil)
+}
+
+// providerView stores a provider write as the server reads it back: an
+// anthropic connection needs anthropicVersion (400 when blank) and reads
+// it back as apiVersion, without anthropicVersion, as the server does.
+func providerView(m map[string]any) error {
+	conn, _ := m["connection"].(map[string]any)
+	if conn == nil || conn["type"] != "anthropic" {
+		return nil
+	}
+
+	v, _ := conn["anthropicVersion"].(string)
+	if v == "" {
+		return client.MapHTTPError(400, []byte(`{"httpStatus":400,"message":"connection.anthropicVersion: must not be blank","technicalCode":"validation"}`))
+	}
+
+	delete(conn, "anthropicVersion")
+	conn["apiVersion"] = v
+
+	return nil
 }
 
 func (s *memStack) withModelIDs(m map[string]any) {
@@ -299,6 +330,13 @@ func (s *memStack) Post(p string, body any) ([]byte, error) {
 	}
 
 	rel := strings.TrimPrefix(path, gammaEnv)
+
+	if strings.HasSuffix(rel, "providers") {
+		if err := providerView(m); err != nil {
+			return nil, err
+		}
+	}
+
 	s.seq++
 	m["id"] = fmt.Sprintf("obj-%d", s.seq)
 	s.withModelIDs(m)

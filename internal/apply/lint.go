@@ -34,7 +34,21 @@ type LintOptions struct {
 	// AllowBroadPermit lets an unconditional GAPL permit through (GAPL-010),
 	// which makes the plan dangerous.
 	AllowBroadPermit bool
+	// Warn (--lint=warn) reports lint errors as warnings, so they no longer
+	// stop the plan; an item that relies on it is dangerous. A literal
+	// secret (APPLY-005) and an unconditional permit (GAPL-010, see
+	// AllowBroadPermit) stay errors.
+	Warn bool
 }
+
+// Lint modes of --lint.
+const (
+	LintModeError = "error"
+	LintModeWarn  = "warn"
+)
+
+// strictRules stay errors under --lint=warn.
+var strictRules = map[string]bool{"APPLY-005": true, "APPLY-007": true, "GAPL-010": true}
 
 // Lint runs the client rules on one document:
 //   - APPLY-001: an endpoint named like its endpoint group (the server dry
@@ -42,6 +56,8 @@ type LintOptions struct {
 //   - APPLY-005: a literal secret in a secret-keyed field (a warning; an
 //     error on protected contexts and for the reconcile kinds, whose secrets
 //     come only from valueFrom);
+//   - APPLY-007 (at plan time, see createRequired): a create without a
+//     write-only field it needs (an AuthProfile's credentials);
 //   - GAPL rules on an AuthzPolicy's policyText (internal/gapl);
 //   - APPLY-010..013 on flow/step conditions and plan selection rules
 //     (lint_el.go).
@@ -52,6 +68,32 @@ func Lint(d *Doc, opts LintOptions) []Finding {
 	out = append(out, lintLiteralSecrets(d, opts)...)
 	out = append(out, lintGAPL(d, opts)...)
 	out = append(out, lintEL(d)...)
+
+	if opts.Warn {
+		for i := range out {
+			if out[i].Severity == SeverityError && !strictRules[out[i].Rule] {
+				out[i].Severity, out[i].Accepted = SeverityWarning, true
+				out[i].Message += " (accepted by --lint=warn)"
+			}
+		}
+	}
+
+	return out
+}
+
+// acceptedRules lists, once each, the rules of the lint errors that
+// --lint=warn turned into warnings.
+func acceptedRules(fs []Finding) []string {
+	var out []string
+
+	seen := map[string]bool{}
+
+	for _, f := range fs {
+		if f.Accepted && !seen[f.Rule] {
+			seen[f.Rule] = true
+			out = append(out, f.Rule)
+		}
+	}
 
 	return out
 }

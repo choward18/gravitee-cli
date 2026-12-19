@@ -39,8 +39,12 @@ type Engine struct {
 	// PruneFields resets the fields the server holds and the manifests
 	// omit (--prune-fields).
 	PruneFields bool
-	docs        []*Doc
-	out         Outputs
+	// KeepGoing (diff) plans every item even when some fail the client
+	// lint or cannot be planned: each item carries its own lint and error,
+	// and Plan returns the lint error only after the whole set is planned.
+	KeepGoing bool
+	docs      []*Doc
+	out       Outputs
 	// planned marks the documents Plan has read; until then e.out has no
 	// entry for an existing object either.
 	planned map[*Doc]bool
@@ -64,17 +68,24 @@ func (e *Engine) Plan(set *Set, res *Result) error {
 	e.docs, e.out, e.planned = ordered, Outputs{}, map[*Doc]bool{}
 	res.Warnings = append(res.Warnings, set.Warnings...)
 
-	if lintFailed(ordered, e.Lint, res) {
-		return clierr.Invalid("the manifests fail the client lint").
-			WithHint("see the lint findings on each item (also in error.details.findings); nothing was sent to the server").
-			WithDetails(map[string]any{"findings": res.BlockingFindings()})
+	failed := lintFailed(ordered, e.Lint, res)
+	if failed && !e.KeepGoing {
+		return lintError(res, "nothing was sent to the server")
 	}
 
 	for _, d := range ordered {
 		it := res.item(d)
 
 		if err := e.planItem(it); err != nil {
-			return err
+			if !e.KeepGoing || !itemError(err) {
+				return err
+			}
+
+			it.Status, it.Error, it.err = StatusFailed, errorText(err), err
+		}
+
+		if hasLintError(it.Lint) {
+			failed = true
 		}
 
 		res.Notes = append(res.Notes, unmanagedNotes(it)...)
@@ -83,7 +94,56 @@ func (e *Engine) Plan(set *Set, res *Result) error {
 	e.warnDuplicates(res)
 	res.Finish()
 
+	if failed {
+		return lintError(res, "every item was planned and nothing was written; fix or accept (--lint=warn) the refused ones "+
+			"(APPLY-005, APPLY-007 and GAPL-010 stay errors)")
+	}
+
 	return nil
+}
+
+// createRequired is APPLY-007: a reconcile kind created without a field
+// its create needs and the server never returns (an AuthProfile's
+// credentials, which no export of it carries). The server would refuse the
+// create once apply reached it, after the earlier items were written; the
+// plan refuses it before any write. An update is not checked: the field is
+// write-only and an update keeps the stored value.
+func createRequired(d *Doc) []Finding {
+	if d.rec == nil {
+		return nil
+	}
+
+	var out []Finding
+
+	for _, f := range d.rec.CreateRequires {
+		if d.Body[f] == nil {
+			out = append(out, Finding{Rule: "APPLY-007", Severity: SeverityError, Source: d.Source,
+				Message: "/" + f + " is required to create this " + d.Kind + " and the server never returns it " +
+					"(an export has a valueFrom.env placeholder for it): add " + f + " with valueFrom {env|file}"})
+		}
+	}
+
+	return out
+}
+
+func lintError(res *Result, what string) error {
+	res.Finish()
+
+	return clierr.Invalid("the manifests fail the client lint").
+		WithHint("see the lint findings on each item (also in error.details.findings); " + what).
+		WithDetails(map[string]any{"findings": res.BlockingFindings()})
+}
+
+// itemError holds for an error about one item (its manifest, a reference,
+// its server object), not about the connection or the credentials, which
+// would fail every other item too.
+func itemError(err error) bool {
+	switch clierr.Classify(err).Code {
+	case clierr.CodeAuth, clierr.CodeForbidden, clierr.CodeTransient:
+		return false
+	default:
+		return true
+	}
 }
 
 func lintFailed(docs []*Doc, opts LintOptions, res *Result) bool {
@@ -146,7 +206,7 @@ func (e *Engine) planItem(it *Item) error {
 		var pruned []Change
 
 		body, pruned = e.unmanagedFields(it, body, current)
-		changes = Subset(compareBody(d, body), e.compareView(d, current))
+		changes = Subset(e.compareBody(d, body), e.compareView(d, current))
 		changes = append(changes, missing(changes, pruned)...)
 		changes = append(changes, removals(d, body, current)...)
 		it.Diff = MaskChanges(changes)
@@ -161,6 +221,7 @@ func (e *Engine) planItem(it *Item) error {
 
 	if it.Action == ActionCreate {
 		it.Diff = []Change{{Path: "/", To: "(new object)"}}
+		it.Lint = append(it.Lint, createRequired(d)...)
 	}
 
 	if err := checkEdgeURLLock(d, current, body); err != nil {
@@ -185,6 +246,11 @@ func (e *Engine) planItem(it *Item) error {
 	if len(approval) > 0 {
 		it.Tier = cmdmeta.TierDangerous
 		it.TierReasons = append(it.TierReasons, approval...)
+	}
+
+	if rules := acceptedRules(it.Lint); len(rules) > 0 && (it.Action == ActionCreate || it.Action == ActionUpdate) {
+		it.Tier = cmdmeta.TierDangerous
+		it.TierReasons = append(it.TierReasons, "--lint=warn accepts "+strings.Join(rules, ", "))
 	}
 
 	if d.Kind == "AuthzPolicy" && e.Lint.AllowBroadPermit {
@@ -213,11 +279,16 @@ func withID(m map[string]any, id string) map[string]any {
 }
 
 // compareBody is the part of the body the server can return: write-only
-// fields (credentials) are never compared, and named lists (models,
-// budgets) are compared by name, as the backends present them.
-func compareBody(d *Doc, body map[string]any) map[string]any {
+// fields (credentials) are never compared, a body is compared in the
+// backend's write shape (writeShaper), and named lists (models, budgets)
+// are compared by name, as the backends present them.
+func (e *Engine) compareBody(d *Doc, body map[string]any) map[string]any {
 	if d.rec == nil {
 		return body
+	}
+
+	if ws, ok := e.Backends[d.Kind].(writeShaper); ok {
+		body = ws.WriteShape(body)
 	}
 
 	out := map[string]any{}
