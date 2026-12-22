@@ -17,11 +17,14 @@ package explain
 // Cause is the likely-cause line of an explanation. Code and Text always come
 // from the constant table below, never from server text: a hostile
 // errorKey or rule name can select an entry, but cannot reach the output
-// through it. Evidence names the result fields the entry was chosen from.
+// through it (a subscription cause fills in the subscription id, which has
+// passed ValidID). Evidence names the result fields the entry was chosen
+// from; Subscription is the subscription of a SUBSCRIPTION_* cause.
 type Cause struct {
-	Code     string   `json:"code"`
-	Text     string   `json:"text"`
-	Evidence []string `json:"evidence"`
+	Subscription *Subscription `json:"subscription,omitempty"`
+	Code         string        `json:"code"`
+	Text         string        `json:"text"`
+	Evidence     []string      `json:"evidence"`
 }
 
 // Evidence field paths, as they appear in the result.

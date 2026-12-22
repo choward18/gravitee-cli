@@ -21,6 +21,7 @@ type MockObserve struct {
 	SearchLogsFunc                func(body any, opts ListOpts) (Page, error)
 	SearchLogsFirstPageFunc       func(body any) ([]byte, error)
 	SearchEnvLogsFunc             func(body any) ([]byte, error)
+	APISubscriptionsByStatusFunc  func(apiID string, statuses, planIDs, appIDs []string) ([]byte, error)
 	GetLogFunc                    func(requestID, apiID string) ([]byte, error)
 	GetLogMessagesFunc            func(requestID, apiID string, opts ListOpts) (Page, error)
 	GetDecisionFunc               func(eventID, apiID string) ([]byte, error)
@@ -81,6 +82,15 @@ func (m *MockObserve) SearchEnvLogs(body any) ([]byte, error) {
 	}
 
 	return m.SearchEnvLogsFunc(body)
+}
+
+// APISubscriptionsByStatus implements ObserveService.
+func (m *MockObserve) APISubscriptionsByStatus(apiID string, statuses, planIDs, appIDs []string) ([]byte, error) {
+	if m.APISubscriptionsByStatusFunc == nil {
+		return nil, errNotMocked
+	}
+
+	return m.APISubscriptionsByStatusFunc(apiID, statuses, planIDs, appIDs)
 }
 
 // GetLog implements ObserveService.

@@ -106,9 +106,16 @@ jq -r '.next[]' explain.json
 
 The likely cause comes from a fixed table keyed on the error key and the decision (for example
 `GATEWAY_PLAN_UNRESOLVABLE`: no plan accepted the credential; `FORBID`: an explicit forbid rule matched, named in
-`authz.decisions[].matchedRules`; `NOT_APPLICABLE`: no policy applied). Its limits:
+`authz.decisions[].matchedRules`; `NOT_APPLICABLE`: no policy applied). When a credential was refused, it also reads
+the current status of the API's subscriptions (never the API keys, so it works in `gctl-ro`): the application's when
+the log names it, else those of the plan the key was refused for. A paused or closed one becomes the cause,
+`SUBSCRIPTION_PAUSED` or `SUBSCRIPTION_CLOSED`, with its id in `likelyCause.subscription` (`matchedBy` says whether
+the application or only the plan tied it to the request). Its limits:
 
 - verified on a self-hosted 4.14.3 stack; not yet verified on Gravitee Cloud;
+- the gateway logs the key of a paused or closed subscription, a revoked or expired key and an unknown key the same
+  way (application unknown): a subscription matched by plan is the likely owner of the key, not a proven one, and a
+  revoked or expired key of an active subscription is not told apart from an unknown key;
 - the environment log search covers HTTP, LLM and MCP proxies: A2A proxy requests are not in it on 4.14.3, so
   `ai explain` explains them from their authorization decision records (`"source": "decisions"`: no status, plan or
   application) and exits `5` only when there are none either;
