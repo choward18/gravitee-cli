@@ -17,6 +17,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -71,12 +72,22 @@ func requiredFlags(i cmdmeta.CommandInfo) []string {
 	out := []string{}
 
 	for _, fl := range i.Flags {
-		if fl.Required && !fl.Inherited {
+		if isRequired(fl) {
 			out = append(out, fl.Name)
 		}
 	}
 
 	return out
+}
+
+// requiredUsageRE is a flag description that says the flag is always
+// required ("(required)", "(required; …"), not "(required with --x)".
+var requiredUsageRE = regexp.MustCompile(`\(required[);]`)
+
+// isRequired reports whether a command's own flag is required: marked so
+// for cobra, or checked by the command and said in its description.
+func isRequired(fl cmdmeta.FlagInfo) bool {
+	return !fl.Inherited && (fl.Required || requiredUsageRE.MatchString(fl.Usage))
 }
 
 // printMatches is the text form of a keyword search: each match with its
@@ -99,7 +110,7 @@ func printMatches(w io.Writer, infos []cmdmeta.CommandInfo, usage map[string]str
 		var req []string
 
 		for _, fl := range i.Flags {
-			if fl.Required && !fl.Inherited {
+			if isRequired(fl) {
 				req = append(req, "--"+fl.Name+" <"+fl.Type+">")
 			}
 		}
