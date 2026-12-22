@@ -183,3 +183,51 @@ func TestReadStdin(t *testing.T) {
 		}
 	}
 }
+
+// ReadFile drops the trailing newline, registers the value, and refuses a
+// symbolic link, a directory, an empty file and one over MaxFileBytes;
+// no message quotes the content.
+func TestReadFile(t *testing.T) {
+	t.Cleanup(redact.ResetKnown)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "key")
+
+	if err := os.WriteFile(path, []byte(value+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := ReadFile("--jwt-key-file", path)
+	if err != nil || s.UnsafeValue() != value {
+		t.Fatalf("read %v", err)
+	}
+
+	if got := redact.ScrubKnownString("x " + value); strings.Contains(got, value) {
+		t.Fatalf("not registered: %s", got)
+	}
+
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+
+	big := filepath.Join(dir, "big")
+	if err := os.WriteFile(big, bytes.Repeat([]byte("a"), MaxFileBytes+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	empty := filepath.Join(dir, "empty")
+	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, p := range map[string]string{"link": link, "dir": dir, "big": big, "empty": empty,
+		"missing": filepath.Join(dir, "none"), "no path": ""} {
+		_, err := ReadFile("--jwt-key-file", p)
+
+		ce := clierr.Classify(err)
+		if ce.ExitCode() != 2 || strings.Contains(ce.Message, value) || !strings.Contains(ce.Message, "--jwt-key-file") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
