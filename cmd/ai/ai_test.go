@@ -79,7 +79,7 @@ func groups(root *cobra.Command) []*cobra.Command {
 // tree size: the 61 base leaves plus 391 area leaves. The tolerance lets owners merge or split a few
 // leaves without editing this file.
 const (
-	treeLeaves    = 452
+	treeLeaves    = 458
 	treeTolerance = 5
 )
 

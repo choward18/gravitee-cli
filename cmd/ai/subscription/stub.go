@@ -35,7 +35,7 @@ func NewSubscriptionCmd(f *factory.Factory) *cobra.Command {
 		"'key reveal' writes one to a new file."
 
 	key := aicmd.GroupCmd("key", "Manage subscription API keys")
-	key.AddCommand(newRenewCmd(f), newRevokeCmd(f), newSetExpiryCmd(f), newRevealCmd(f))
+	key.AddCommand(newRenewCmd(f), newRevokeCmd(f), newSetExpiryCmd(f), newRevealCmd(f), newRotateCmd(f))
 
 	cmd.AddCommand(newListCmd(f), newGetCmd(f), newCreateCmd(f), newTransferCmd(f), newChangeEndDateCmd(f),
 		newExportCmd(f), key)

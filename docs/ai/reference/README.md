@@ -49,11 +49,11 @@ Every visible leaf of `gctl ai` and `gctl deploy`, with the metadata that `gctl 
 | [gctl ai plugin](ai-plugin.md) | 4 | 4 | 0 | 0 | 4 |
 | [gctl ai portal](ai-portal.md) | 14 | 7 | 4 | 3 | 7 |
 | [gctl ai provider](ai-provider.md) | 8 | 3 | 3 | 2 | 3 |
-| [gctl ai subscription](ai-subscription.md) | 15 | 3 | 7 | 5 | 2 |
+| [gctl ai subscription](ai-subscription.md) | 16 | 3 | 7 | 6 | 2 |
 | [gctl ai workflow-tool](ai-workflow-tool.md) | 7 | 3 | 3 | 1 | 2 |
 | [gctl deploy](deploy.md) | 4 | 4 | 0 | 0 | 4 |
 
-436 leaves: 201 read, 140 write, 95 dangerous.
+437 leaves: 201 read, 140 write, 96 dangerous.
 
 ## Fields
 
