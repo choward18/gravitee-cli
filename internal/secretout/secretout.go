@@ -142,6 +142,62 @@ func prepare(path string, force bool) error {
 	return nil
 }
 
+// MaxFileBytes caps a secret read with ReadFile.
+const MaxFileBytes = 64 << 10
+
+// ReadFile reads one secret from a file the user names (flag is the flag
+// that names it, for the messages): a symbolic link, anything that is not
+// a regular file, an empty value or more than MaxFileBytes is a usage
+// error, and the trailing newline (and carriage return) is dropped. The
+// value is registered with the known-secrets scrubber before it is
+// returned, and no message ever quotes the file's content.
+func ReadFile(flag, path string) (Secret, error) {
+	if path == "" {
+		return Secret{}, clierr.Usage("%s needs a file path", flag)
+	}
+
+	info, err := os.Lstat(path)
+
+	switch {
+	case err != nil:
+		return Secret{}, clierr.Usage("%s: cannot read %q: %s", flag, clierr.Sanitize(path), reason(err))
+	case info.Mode()&os.ModeSymlink != 0:
+		return Secret{}, clierr.Usage("%s: refusing to read a secret through the symbolic link %q", flag, clierr.Sanitize(path)).
+			WithHint("pass the real path of the file")
+	case !info.Mode().IsRegular():
+		return Secret{}, clierr.Usage("%s: %q is not a regular file", flag, clierr.Sanitize(path))
+	case info.Size() > MaxFileBytes:
+		return Secret{}, clierr.Usage("%s: %q is larger than %d bytes", flag, clierr.Sanitize(path), MaxFileBytes)
+	}
+
+	f, err := os.Open(path) //nolint:gosec // the user names the file to read
+	if err != nil {
+		return Secret{}, clierr.Usage("%s: cannot read %q: %s", flag, clierr.Sanitize(path), reason(err))
+	}
+	defer f.Close()
+
+	// A link swapped in between the Lstat and the open is another file.
+	if opened, serr := f.Stat(); serr != nil || !os.SameFile(info, opened) {
+		return Secret{}, clierr.Usage("%s: %q changed while it was read", flag, clierr.Sanitize(path))
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return Secret{}, clierr.Usage("%s: cannot read %q", flag, clierr.Sanitize(path))
+	}
+
+	if len(data) > MaxFileBytes {
+		return Secret{}, clierr.Usage("%s: %q is larger than %d bytes", flag, clierr.Sanitize(path), MaxFileBytes)
+	}
+
+	v := strings.TrimRight(string(data), "\r\n")
+	if strings.TrimSpace(v) == "" {
+		return Secret{}, clierr.Usage("%s: %q is empty", flag, clierr.Sanitize(path))
+	}
+
+	return New(v), nil
+}
+
 func reason(err error) string {
 	var pe *os.PathError
 	if errors.As(err, &pe) {
