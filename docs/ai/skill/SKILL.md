@@ -63,6 +63,7 @@ gctl-ro --context <ctx> ai capabilities -o json   # what this server supports (a
 | GAPL policy and a permit/deny check | `ai authz policy create`, `ai authz policy deploy`, `ai authz check` |
 | Stop / start (kill switch) | `ai agent stop`, `ai agent start`, `apim api stop`, `apim api start` |
 | Why did a gateway call fail | `gctl-ro ai explain <X-Gravitee-Transaction-Id> -o json` |
+| Who changed an API, and what | `gctl-ro apim api audit <apiId> --last 3 --diff -o json` |
 | Many objects at once, re-runnable | `ai apply -f <file or dir>`, `ai diff -f`, `ai export` |
 | Health | `gctl-ro ai doctor -o json`, `gctl-ro ai status -o json` |
 
