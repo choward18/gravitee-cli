@@ -169,7 +169,7 @@ func rotate(f *factory.Factory, t gamma.ProxyType, apiID, subID, file string, ol
 	}
 
 	for _, id := range old {
-		if _, err := f.AI().ProxySubscriptionKeyAction(t, apiID, subID, id, gamma.KeyRevoke, nil); err != nil {
+		if _, err = f.AI().ProxySubscriptionKeyAction(t, apiID, subID, id, gamma.KeyRevoke, nil); err != nil {
 			return aicmd.Action{}, after(err, "revoking key "+id+" failed")
 		}
 	}

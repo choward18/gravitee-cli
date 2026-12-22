@@ -39,16 +39,7 @@ func TestKeyRotateRenewsRevokesAndWritesTheNewKey(t *testing.T) {
 	}
 
 	plan := aioptest.DecodeJSON(t, r)
-	items, _ := plan["items"].([]any)
-
-	var actions []string
-
-	for _, it := range items {
-		m, _ := it.(map[string]any)
-		actions = append(actions, m["action"].(string)+" "+m["path"].(string))
-	}
-
-	if plan["tier"] != "dangerous" || len(items) != 3 || !strings.Contains(actions[0], "renew ") ||
+	if actions := planActions(plan); plan["tier"] != "dangerous" || len(actions) != 3 || !strings.Contains(actions[0], "renew ") ||
 		!strings.HasSuffix(actions[1], "/api-keys/k1/_revoke") || !strings.HasPrefix(actions[2], "reveal ") {
 		t.Fatalf("plan tier %v, items %v", plan["tier"], actions)
 	}
@@ -80,6 +71,14 @@ func TestKeyRotateRenewsRevokesAndWritesTheNewKey(t *testing.T) {
 		t.Fatalf("result %v", res)
 	}
 
+	checkRotated(t, st, out)
+}
+
+// checkRotated checks the new key file (0600, the new key) and that the
+// old key is revoked.
+func checkRotated(t *testing.T, st *subStore, out string) {
+	t.Helper()
+
 	info, err := os.Stat(out)
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v %v", info, err)
@@ -94,6 +93,21 @@ func TestKeyRotateRenewsRevokesAndWritesTheNewKey(t *testing.T) {
 			t.Fatal("the old key is still active")
 		}
 	}
+}
+
+// planActions are "action path" of every item of a printed plan.
+func planActions(plan map[string]any) []string {
+	items, _ := plan["items"].([]any)
+	actions := make([]string, 0, len(items))
+
+	for _, it := range items {
+		m, _ := it.(map[string]any)
+		action, _ := m["action"].(string)
+		path, _ := m["path"].(string)
+		actions = append(actions, action+" "+path)
+	}
+
+	return actions
 }
 
 // The file is checked before any call: an existing path or a symbolic
