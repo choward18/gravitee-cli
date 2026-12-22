@@ -53,7 +53,7 @@ func newCommandsCmd(f *factory.Factory, roTree func() *cobra.Command) *cobra.Com
 			"Keywords search the path, aliases, description, flags and examples, best match first (every keyword " +
 			"must match; when no command matches them all, any keyword does), and keep the best --limit matches; " +
 			"each match shows its usage line and required flags. --brief keeps path, tier, dryRun, args, short, " +
-			"usage and required (the names of the required flags) in the JSON.",
+			"usage and required (the names of the flags marked required or described as \"(required)\") in the JSON.",
 		Example: `  gctl commands mcp proxy flows
   gctl commands --brief --json api key revoke
   gctl commands --json --prefix ai

@@ -153,6 +153,14 @@ func TestCommandsSearchShowsUsage(t *testing.T) {
 		t.Fatalf("brief audit:\n%s", r.stdout)
 	}
 
+	// A flag the command checks itself and documents as required counts.
+	r = runArgs(t, false, "commands", "--brief", "--json", "--limit", "1", "ai", "subscription", "key", "reveal")
+	if !strings.Contains(r.stdout, `"required": [
+      "api"
+    ]`) {
+		t.Fatalf("brief key reveal:\n%s", r.stdout)
+	}
+
 	// gctl-ro strips its own name.
 	r = runArgs(t, true, "commands", "--limit", "1", "apim", "api", "audit")
 	if !strings.Contains(r.stdout, "  Usage: apim api audit <apiId> [flags]") {
