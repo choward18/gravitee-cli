@@ -34,10 +34,14 @@ func TestConnectionCreateFileRef(t *testing.T) {
 	fileref.Reset()
 	t.Cleanup(fileref.Reset)
 
-	p := filepath.Join(t.TempDir(), "sasl.txt")
-	if err := os.WriteFile(p, []byte(secret+"\n"), 0o600); err != nil {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sasl.txt"), []byte(secret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Chdir(dir)
+
+	p := "sasl.txt"
 
 	body := strings.Replace(saslFile, `"username":"svc"`, `"username":"svc","password":"@file:`+p+`"`, 1)
 	stored := `{"id":"c1","name":"dr-conn","crossId":"dr-conn","target":{"type":"DIRECT_BROKER","bootstrapServers":"broker.example.com:9092"},` +

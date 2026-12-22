@@ -61,7 +61,7 @@ Create an alert on an AI API
 
 Create an alert from a JSON document ({name, severity, enabled, source, type, conditions, filters, dampening, notifications}); rule sources and types come from 'gctl ai deployable alert info &lt;apiId&gt; --catalog'. Needs a licensed alert engine (else exit 8); alerts exist on MCP proxies only (an LLM or A2A proxy exits 8). An alert with the same name: nothing is sent. Every field sent is read back; a notifier configuration (a JSON string) is compared as a document, so key order and spacing do not count.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai deployable alert create <apiId>
@@ -236,7 +236,7 @@ Replace an alert of an AI API
 
 Replace an alert of an AI API with a JSON document (the create shape). The same content: nothing is sent.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai deployable alert update <apiId> <alertId>
@@ -687,7 +687,7 @@ Add a notification to an AI API
 
 Add a generic notification ({name, notifier, config, hooks, groups}) to an AI API. Notifier ids and hooks come from 'gctl ai deployable get &lt;apiId&gt; --section notifications'; one the API does not offer is refused before any write (the server would store it, and it would never fire). A notification with the same name already exists: nothing is sent.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai deployable notification add <apiId>
@@ -750,7 +750,7 @@ Replace a notification of an AI API
 
 Replace a generic notification of an AI API with a JSON document. A notifier or hook the API does not offer is refused before any write. The same content: nothing is sent.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai deployable notification update <apiId> <notificationId>
@@ -896,7 +896,7 @@ Replace a settings section of an AI API
 
 Replace one settings section of an LLM, MCP or A2A proxy with a JSON document (-f): analytics, cors, dynamic-properties, failover, general, notifications, properties, resources, response-templates, subscription-settings. The section is read first; when it already holds the document, nothing is sent. The resources section carries credentials and can remove an authentication resource, so it is dangerous and needs --confirm; so is a change that turns TLS checks off (trustAll true, verifyHostname false), makes the API PUBLIC, or starts logging headers or payloads. A document holding the redaction mask is refused (it would overwrite a secret). The change takes effect on the gateway after a deployment ('gctl ai deployable request-deployment').
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai deployable set <apiId>

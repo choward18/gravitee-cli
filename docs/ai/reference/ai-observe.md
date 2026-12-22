@@ -87,7 +87,7 @@ Each metric supports only some measures: 'observe analytics definition' lists th
 
 Gateway latency and backend time are separate metrics: HTTP_GATEWAY_LATENCY is the time the gateway adds, HTTP_ENDPOINT_RESPONSE_TIME the time the backend takes as the gateway sees it, and HTTP_GATEWAY_RESPONSE_TIME their total. They are in whole milliseconds (1 ms resolution, so a fast hop reads 0 or 1) and offer AVG, MIN, MAX, P90, P95 and P99, but no P50. The gateway overhead of a load test is HTTP_GATEWAY_LATENCY over the test window (last example), not a client-side difference from a direct-call baseline, which mixes in network and client noise. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe analytics query
@@ -156,7 +156,7 @@ Create a dashboard
 
 Create a dashboard from a JSON or YAML file ({title, description?, filters, timeRange, widgets}). The client chooses the id: the file's id, else a UUID derived from the file (stable across runs). The module defaults to --module. When the id already exists with every field of the file (title, description, filters, timeRange, widgets, module), nothing is sent (status exists); with another value, exit 6 (use 'dashboard update'). A key the server does not store is refused (exit 2); id, version, createdAt and updatedAt of a 'dashboard get' output are accepted and not sent.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe dashboard create
@@ -276,7 +276,7 @@ Update a dashboard
 
 Update a dashboard: the file's fields (title, description, filters, timeRange, widgets) replace the current ones (GET, merge, PUT). The PUT carries the version read (If-Match), so a dashboard changed in between is a conflict (exit 6) instead of being overwritten. The module cannot change. Nothing is sent when the merge changes nothing.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe dashboard update <id>
@@ -406,7 +406,7 @@ Resolve observability filter values
 
 Resolve filter value ids (API, APPLICATION, PLAN …) to display labels (a read). The body is {"entries":[{"filterName":"API","ids":["&lt;apiId&gt;"]}]}. The table has one row per id sent (LABEL - when the server has no label for it); JSON and YAML are the server's answer. The server leaves out an unknown id or filter name: a warning on stderr counts them. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe filter resolve
@@ -566,7 +566,7 @@ Declare a custom metric
 
 Declare a custom or additional metric from a file ({name, label?, exposed?, unit?}). The name starts with custom. or additional-metrics.&lt;type&gt;_ (the server derives the raw key and value type from it; a unit only applies to an additional metric; &lt;type&gt; is long, int, double, bool, keyword, string or json). Fields left out take the server's defaults (no label, exposed true, no unit). When the name is already declared with the same values, defaults included, nothing is sent (status exists); with other values, exit 6 naming the fields (use metric update).
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe metric declare
@@ -682,7 +682,7 @@ Update a custom metric
 
 Update a metric definition: the file's label, exposed and unit replace the current ones (GET, merge, PUT; the PUT carries the merged state, since the server clears a label or unit left out). A blank or null label and an empty or null unit clear the field. Nothing is sent when the merge changes nothing. Only declared custom.* and additional-metrics.* names have a definition; a unit only applies to an additional metric (both refused before any call).
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe metric update <name>
