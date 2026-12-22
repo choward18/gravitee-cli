@@ -94,10 +94,11 @@ func TestEscalateV4Flows(t *testing.T) {
 	}
 }
 
-// Adding, enabling or changing any policy step of an MCP or A2A proxy's
-// flows is dangerous (like a flows change in 'ai apply'); a step that can
-// send request data to another host, run a script or set identity says
-// why. A disabled new step, or a step kept as stored, is not.
+// Adding, enabling or changing a policy step of an MCP or A2A proxy's
+// flows is dangerous; a step that can send request data to another host,
+// run a script or set identity says why. A disabled new step, a step kept
+// as stored, or a new step of a policy that only limits traffic
+// (rate-limit, quota, spike-arrest) is not.
 func TestEscalateV4FlowsAddedSteps(t *testing.T) {
 	const pep = `{"name":"pep","selectors":[],"request":[{"policy":"authz-pep","configuration":{"denyStatus":403}}]}`
 
@@ -111,7 +112,11 @@ func TestEscalateV4FlowsAddedSteps(t *testing.T) {
 		`{"policy":"policy-assign-attributes","configuration":{}}`:                                             "identity",
 		`{"policy":"transform-headers","configuration":{"addHeaders":[{"name":"Authorization","value":"x"}]}}`: "Authorization",
 		`{"policy":"transform-headers","configuration":{"addHeaders":[{"name":"X-Trace","value":"x"}]}}`:       "every matching call",
-		`{"policy":"rate-limit","configuration":{}}`:                                                           "every matching call",
+		`{"policy":"json-validation","configuration":{}}`:                                                      "every matching call",
+		`{"policy":"authz-pep","configuration":{}}`:                                                            "every matching call",
+		`{"policy":"rate-limit","configuration":{}}`:                                                           "",
+		`{"policy":"quota","configuration":{}}`:                                                                "",
+		`{"policy":"spike-arrest","configuration":{}}`:                                                         "",
 		`{"policy":"http-callout","enabled":false,"configuration":{}}`:                                         "",
 	} {
 		after, _ := kit.NormalizeV4Flows(decode(t, `{"flows":[`+pep+`,{"name":"new","request":[`+step+`]}]}`))
@@ -119,7 +124,7 @@ func TestEscalateV4FlowsAddedSteps(t *testing.T) {
 		r := kit.EscalateV4Flows(before, kit.CompleteV4Flows(before, after))
 		if want == "" {
 			if len(r) != 0 {
-				t.Errorf("%s: a disabled new step escalated: %v", step, r)
+				t.Errorf("%s: a disabled or limiting new step escalated: %v", step, r)
 			}
 
 			continue
@@ -132,21 +137,89 @@ func TestEscalateV4FlowsAddedSteps(t *testing.T) {
 
 	// A step already stored is not added again; enabling it or changing
 	// its configuration is.
-	stored := `{"flows":[` + pep + `,{"name":"rl","request":[{"policy":"rate-limit","enabled":%s,"configuration":%s}]}]}`
-	off, _ := kit.NormalizeV4Flows(decode(t, fmt.Sprintf(stored, "false", `{"limit":1}`)))
-	on, _ := kit.NormalizeV4Flows(decode(t, fmt.Sprintf(stored, "true", `{"limit":1}`)))
-	changed, _ := kit.NormalizeV4Flows(decode(t, fmt.Sprintf(stored, "true", `{"limit":1000}`)))
+	stored := `{"flows":[` + pep + `,{"name":"rl","request":[{"policy":"%s","enabled":%s,"configuration":%s}]}]}`
+	flows := func(policy, enabled, conf string) any {
+		v, _ := kit.NormalizeV4Flows(decode(t, fmt.Sprintf(stored, policy, enabled, conf)))
+
+		return v
+	}
+
+	off, on := flows("transform-headers", "false", `{"scope":"REQUEST"}`), flows("transform-headers", "true", `{"scope":"REQUEST"}`)
+	changed := flows("transform-headers", "true", `{"scope":"RESPONSE"}`)
 
 	if r := kit.EscalateV4Flows(on, on); len(r) != 0 {
 		t.Fatalf("unchanged step: %v", r)
 	}
 
-	if r := kit.EscalateV4Flows(off, on); len(r) != 1 || !strings.Contains(r[0], `"rate-limit" in rl/request is added, enabled or changed`) {
+	if r := kit.EscalateV4Flows(off, on); len(r) != 1 || !strings.Contains(r[0], `"transform-headers" in rl/request is added, enabled or changed`) {
 		t.Fatalf("enabling a step: %v", r)
 	}
 
 	if r := kit.EscalateV4Flows(on, changed); len(r) != 2 || !strings.Contains(strings.Join(r, "|"), "is added, enabled or changed") {
 		t.Fatalf("changing a step: %v", r)
+	}
+}
+
+// A step of a policy that only limits traffic (rate-limit, quota,
+// spike-arrest) is a write to add, enable or change; removing or disabling
+// it, or moving it to another flow with other selectors or condition, stays
+// dangerous.
+func TestEscalateV4FlowsLimitSteps(t *testing.T) {
+	const pep = `{"name":"pep","selectors":[],"request":[{"policy":"authz-pep","configuration":{"denyStatus":403}}]}`
+
+	flows := func(rest string) any {
+		v, _ := kit.NormalizeV4Flows(decode(t, `{"flows":[`+pep+rest+`]}`))
+
+		return v
+	}
+
+	for _, policy := range []string{"rate-limit", "quota", "spike-arrest"} {
+		step := func(enabled, conf string) string {
+			return `,{"name":"rl","request":[{"policy":"` + policy + `","enabled":` + enabled + `,"configuration":` + conf + `}]}`
+		}
+
+		none, on, off := flows(""), flows(step("true", `{"limit":5}`)), flows(step("false", `{"limit":5}`))
+		changed := flows(step("true", `{"limit":1000}`))
+		moved := flows(`,{"name":"other","condition":"{#request.headers['x'] != null}","request":[{"policy":"` + policy + `","configuration":{"limit":5}}]}`)
+
+		for name, c := range map[string]struct {
+			before, after any
+			want          string
+		}{
+			"added":    {none, on, ""},
+			"enabled":  {off, on, ""},
+			"changed":  {on, changed, ""},
+			"removed":  {on, none, "is removed, disabled or changed"},
+			"disabled": {on, off, "is removed, disabled or changed"},
+			"moved":    {on, moved, "is removed, disabled or changed"},
+		} {
+			r := kit.EscalateV4Flows(c.before, kit.CompleteV4Flows(c.before, c.after))
+
+			switch {
+			case c.want == "" && len(r) != 0:
+				t.Errorf("%s %s: escalated %v", policy, name, r)
+			case c.want != "" && (len(r) != 1 || !strings.Contains(r[0], c.want) || !strings.Contains(r[0], policy)):
+				t.Errorf("%s %s: reasons %v, want one naming %q", policy, name, r, c.want)
+			}
+		}
+	}
+
+	// A limit step next to a script in the same change: the script still
+	// makes it dangerous, and only the script is named.
+	before := flows("")
+	after := flows(`,{"name":"rl","request":[{"policy":"rate-limit","configuration":{"limit":5}},` +
+		`{"policy":"groovy","configuration":{"script":"x"}}]}`)
+
+	if r := kit.EscalateV4Flows(before, kit.CompleteV4Flows(before, after)); len(r) != 1 || !strings.Contains(r[0], `"groovy"`) {
+		t.Fatalf("rate-limit with a script: %v", r)
+	}
+
+	// Changing a limit step's policy to another one is a removal.
+	rl := flows(`,{"name":"rl","request":[{"policy":"rate-limit","configuration":{"limit":5}}]}`)
+	callout := flows(`,{"name":"rl","request":[{"policy":"http-callout","configuration":{"url":"https://x.example.com"}}]}`)
+
+	if r := kit.EscalateV4Flows(rl, callout); len(r) != 2 {
+		t.Fatalf("rate-limit replaced by a callout: %v", r)
 	}
 }
 

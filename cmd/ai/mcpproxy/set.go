@@ -536,11 +536,12 @@ func requireLicence(f *factory.Factory) error {
 const apiDefSetHelp = "The flows and analytics sections are written on the management v2 API definition (PUT with " +
 	"If-Match; the rest of the definition is sent back as read): AIM has no route for them. A flows body without " +
 	"flowExecution keeps the stored one; plan flows are not set here ('gctl apim plan update'). The plan is dangerous " +
-	"(confirm token) when the change adds, enables, removes, disables or changes any policy step (an authz PEP " +
-	"included), or the selectors or condition of the flow that holds an enabled step (as for a flows change in " +
-	"'gctl ai apply'; a step that can send request data to another host, run a script or set identity says so), " +
-	"changes the flow execution, turns analytics off, or makes logging record headers or payloads. A new flow with " +
-	"no step stays a write. For these two sections the proxy is deployed afterwards only when it was " +
+	"(confirm token) when the change removes or disables any policy step (an authz PEP included), adds, enables or " +
+	"changes a step of any policy but rate-limit, quota and spike-arrest (a step that can send request data to " +
+	"another host, run a script or set identity says so), changes the selectors or condition of the flow that " +
+	"holds an enabled step, changes the flow execution, turns analytics off, or makes logging record headers or " +
+	"payloads. A new flow with no step, or adding or changing a rate-limit, quota or spike-arrest step, stays a " +
+	"write ('gctl ai apply' treats any flows change as dangerous). For these two sections the proxy is deployed afterwards only when it was " +
 	"DEPLOYED before the change (so no earlier pending change is published with it), unless --no-deploy."
 
 // runAPIDefSet is `set --section flows|analytics`: the management v2

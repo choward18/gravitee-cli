@@ -446,17 +446,23 @@ func Steps(flows any) []Step {
 // RemovedSteps returns a reason for every enabled step of before that has
 // no identical enabled step in after (removed, disabled or changed).
 func RemovedSteps(before, after []Step) []string {
+	return removedReasons(unmatched(after, before))
+}
+
+// unmatched returns the enabled steps of from that have no identical
+// enabled step in in (each step of in matches one step of from).
+func unmatched(in, from []Step) []Step {
 	left := map[string]int{}
 
-	for _, s := range after {
+	for _, s := range in {
 		if s.Enabled {
 			left[s.Canon]++
 		}
 	}
 
-	var reasons []string
+	var out []Step
 
-	for _, s := range before {
+	for _, s := range from {
 		if !s.Enabled {
 			continue
 		}
@@ -467,6 +473,15 @@ func RemovedSteps(before, after []Step) []string {
 			continue
 		}
 
+		out = append(out, s)
+	}
+
+	return out
+}
+
+func removedReasons(steps []Step) []string {
+	reasons := make([]string, 0, len(steps))
+	for _, s := range steps {
 		reasons = append(reasons, fmt.Sprintf("policy step %q in %s is removed, disabled or changed", s.Policy, s.Where))
 	}
 
@@ -475,45 +490,76 @@ func RemovedSteps(before, after []Step) []string {
 	return reasons
 }
 
+// LimitPolicies are the policies that only limit traffic (they refuse calls
+// over a limit and send nothing anywhere): adding or changing a step of one
+// stays a write in a V4 flows change (EscalateV4Flows). Removing or
+// disabling one is still dangerous.
+var LimitPolicies = map[string]bool{"rate-limit": true, "quota": true, "spike-arrest": true}
+
+// StepChanges are the dangerous step changes of a V4 flows change: every
+// enabled step of before with no identical enabled step in after (removed,
+// disabled or changed), and every enabled step of after with no identical
+// enabled step in before (added, enabled or changed), except the steps of a
+// LimitPolicies policy: an added one is a write, and so is a changed one
+// (a removed step and an added step of the same policy at the same flow and
+// phase).
+func StepChanges(before, after []Step) []string {
+	gone, added := unmatched(after, before), unmatched(before, after)
+
+	var removed, extra []Step
+
+	for _, s := range gone {
+		if i := limitCounterpart(s, added); i >= 0 {
+			added = append(added[:i], added[i+1:]...)
+
+			continue
+		}
+
+		removed = append(removed, s)
+	}
+
+	for _, s := range added {
+		if !LimitPolicies[s.Policy] {
+			extra = append(extra, s)
+		}
+	}
+
+	reasons := removedReasons(removed)
+	for _, s := range extra {
+		reasons = append(reasons, addedReason(s))
+	}
+
+	sort.Strings(reasons[len(removed):])
+
+	return reasons
+}
+
+// limitCounterpart is the index in added of the step that replaces the
+// limit step s (the same policy at the same flow and phase), or -1.
+func limitCounterpart(s Step, added []Step) int {
+	if !LimitPolicies[s.Policy] {
+		return -1
+	}
+
+	for i, a := range added {
+		if a.Policy == s.Policy && a.Where == s.Where {
+			return i
+		}
+	}
+
+	return -1
+}
+
 // AddedRiskySteps returns a reason for every enabled step of after with a
 // Risk that has no identical enabled step in before (added, enabled or
 // changed): a new step of such a policy needs a confirm token.
 func AddedRiskySteps(before, after []Step) []string {
-	return addedSteps(before, after, false)
-}
-
-// AddedSteps returns a reason for every enabled step of after that has no
-// identical enabled step in before (added, enabled or changed), whatever
-// its policy; a step with a Risk names it.
-func AddedSteps(before, after []Step) []string {
-	return addedSteps(before, after, true)
-}
-
-// addedSteps lists the enabled steps of after with no identical enabled
-// step in before: every one when all, else only the risky ones.
-func addedSteps(before, after []Step, all bool) []string {
-	had := map[string]int{}
-
-	for _, s := range before {
-		if s.Enabled {
-			had[s.Canon]++
-		}
-	}
-
 	var reasons []string
 
-	for _, s := range after {
-		if !s.Enabled || (!all && s.Risk == "") {
-			continue
+	for _, s := range unmatched(before, after) {
+		if s.Risk != "" {
+			reasons = append(reasons, addedReason(s))
 		}
-
-		if had[s.Canon] > 0 {
-			had[s.Canon]--
-
-			continue
-		}
-
-		reasons = append(reasons, addedReason(s))
 	}
 
 	sort.Strings(reasons)

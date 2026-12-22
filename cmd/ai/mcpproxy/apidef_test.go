@@ -203,6 +203,50 @@ func TestSetFlowsAddingAnEmptyFlowIsAWrite(t *testing.T) {
 	}
 }
 
+// Adding a rate-limit step runs without a confirm token (tier write); a
+// script or a callout added the same way, or the rate-limit step removed
+// again, is dangerous.
+func TestSetFlowsRateLimitIsAWrite(t *testing.T) {
+	const pep = `{"name":"FGA Authorization","selectors":[{"type":"MCP","methods":["tools/call"]}],
+		"request":[{"name":"pep","policy":"authz-pep","configuration":{"denyStatus":403}}]}`
+
+	rl := writeFile(t, "rl.json", `{"flows":[`+pep+`,{"name":"rl","request":[{"policy":"rate-limit",
+		"configuration":{"rate":{"limit":5,"periodTime":1,"periodTimeUnit":"MINUTES"}}}]}]}`)
+
+	plan := mcpclitest.Plan(t, defServer("DEPLOYED", defStored), NewMCPProxyCmd, "set", "p1", "--section", "flows", "-f", rl)
+	if plan.Tier != "write" || strings.Contains(notesOf(plan), "dangerous:") {
+		t.Fatalf("rate-limit plan %+v", plan)
+	}
+
+	withRL := `{"id":"p1","name":"weather","flows":[{"id":"f1","name":"FGA Authorization","enabled":true,
+		"selectors":[{"type":"MCP","methods":["tools/call"]}],"request":[{"name":"pep","enabled":true,"policy":"authz-pep",
+		"configuration":{"denyStatus":403}}]},{"name":"rl","enabled":true,"request":[{"policy":"rate-limit",
+		"enabled":true,"configuration":{"rate":{"limit":5,"periodTime":1,"periodTimeUnit":"MINUTES"}}}]}],
+		"flowExecution":{"mode":"DEFAULT","matchRequired":false}}`
+
+	s := defServer("DEPLOYED", defStored, withRL)
+	if err := s.Factory("json").Run(NewMCPProxyCmd, "set", "p1", "--section", "flows", "-f", rl); err != nil {
+		t.Fatalf("rate-limit without a token: %v", err)
+	}
+
+	for name, body := range map[string]string{
+		"script":  `{"flows":[` + pep + `,{"name":"g","request":[{"policy":"groovy","configuration":{"script":"x"}}]}]}`,
+		"callout": `{"flows":[` + pep + `,{"name":"c","request":[{"policy":"http-callout","configuration":{"url":"https://x.example.com"}}]}]}`,
+	} {
+		s := defServer("DEPLOYED", defStored)
+		if code := mcpclitest.Code(s.Factory("json").Run(NewMCPProxyCmd, "set", "p1", "--section", "flows", "-f",
+			writeFile(t, name+".json", body))); code != 2 || len(s.Mutating()) != 0 {
+			t.Errorf("%s: exit %d, mutating %v", name, code, s.Mutating())
+		}
+	}
+
+	removed := writeFile(t, "removed.json", `{"flows":[`+pep+`]}`)
+	if plan := mcpclitest.Plan(t, defServer("DEPLOYED", withRL), NewMCPProxyCmd, "set", "p1", "--section", "flows", "-f", removed); plan.Tier != "dangerous" ||
+		!strings.Contains(notesOf(plan), `"rate-limit" in rl/request is removed, disabled or changed`) {
+		t.Fatalf("removal plan %+v", plan)
+	}
+}
+
 func TestSetAnalyticsAndRefusals(t *testing.T) {
 	on := writeFile(t, "an.json", `{"enabled":true,"tracing":{"enabled":true}}`)
 	stored := `{"id":"p1","analytics":{"enabled":true,"connectionEvents":[],"tracing":{"enabled":true}}}`
