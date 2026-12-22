@@ -232,7 +232,7 @@ func CompleteV4Flows(before, want any) any {
 // step that can send request data to another host, run a script or set
 // identity attributes says so), except a step of a policy that only limits
 // traffic (LimitPolicies: rate-limit, quota, spike-arrest), whose addition
-// or change stays a write; and when the flow execution mode changes. 'ai
+// or enabling stays a write (changing one stays dangerous); and when the flow execution mode changes. 'ai
 // apply' does not use it: there any flows change of an API is dangerous.
 func EscalateV4Flows(before, after any) []string {
 	b, _ := before.(map[string]any)

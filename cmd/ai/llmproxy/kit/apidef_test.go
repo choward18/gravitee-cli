@@ -188,7 +188,7 @@ func TestEscalateV4FlowsLimitSteps(t *testing.T) {
 		}{
 			"added":    {none, on, ""},
 			"enabled":  {off, on, ""},
-			"changed":  {on, changed, ""},
+			"changed":  {on, changed, "is removed, disabled or changed"},
 			"removed":  {on, none, "is removed, disabled or changed"},
 			"disabled": {on, off, "is removed, disabled or changed"},
 			"moved":    {on, moved, "is removed, disabled or changed"},
