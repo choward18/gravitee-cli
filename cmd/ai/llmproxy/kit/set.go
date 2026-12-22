@@ -500,23 +500,16 @@ var LimitPolicies = map[string]bool{"rate-limit": true, "quota": true, "spike-ar
 // enabled step of before with no identical enabled step in after (removed,
 // disabled or changed), and every enabled step of after with no identical
 // enabled step in before (added, enabled or changed), except the steps of a
-// LimitPolicies policy: an added one is a write, and so is a changed one
-// (a removed step and an added step of the same policy at the same flow and
-// phase).
+// LimitPolicies policy, whose addition or enabling is a write. Changing a
+// limit step stays dangerous: raising a limit relaxes it.
 func StepChanges(before, after []Step) []string {
 	gone, added := unmatched(after, before), unmatched(before, after)
 
 	var removed, extra []Step
 
-	for _, s := range gone {
-		if i := limitCounterpart(s, added); i >= 0 {
-			added = append(added[:i], added[i+1:]...)
-
-			continue
-		}
-
-		removed = append(removed, s)
-	}
+	// A changed limit step counts as the removal of the old one: raising a
+	// limit relaxes it as surely as removing it, so it stays dangerous.
+	removed = append(removed, gone...)
 
 	for _, s := range added {
 		if !LimitPolicies[s.Policy] {
@@ -532,22 +525,6 @@ func StepChanges(before, after []Step) []string {
 	sort.Strings(reasons[len(removed):])
 
 	return reasons
-}
-
-// limitCounterpart is the index in added of the step that replaces the
-// limit step s (the same policy at the same flow and phase), or -1.
-func limitCounterpart(s Step, added []Step) int {
-	if !LimitPolicies[s.Policy] {
-		return -1
-	}
-
-	for i, a := range added {
-		if a.Policy == s.Policy && a.Where == s.Where {
-			return i
-		}
-	}
-
-	return -1
 }
 
 // AddedRiskySteps returns a reason for every enabled step of after with a
