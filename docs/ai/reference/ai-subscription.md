@@ -31,6 +31,7 @@ limitations under the License.
 | [`gctl ai subscription key renew`](#gctl-ai-subscription-key-renew) | write | Issue a new API key for a subscription |
 | [`gctl ai subscription key reveal`](#gctl-ai-subscription-key-reveal) | dangerous | Write an API key of a subscription to a new file |
 | [`gctl ai subscription key revoke`](#gctl-ai-subscription-key-revoke) | dangerous | Revoke an API key of a subscription |
+| [`gctl ai subscription key rotate`](#gctl-ai-subscription-key-rotate) | dangerous | Issue a new API key, revoke the previous ones and write the new key to a new file |
 | [`gctl ai subscription key set-expiry`](#gctl-ai-subscription-key-set-expiry) | write → dangerous | Set when an API key of a subscription expires |
 | [`gctl ai subscription list`](#gctl-ai-subscription-list) | read | List the subscriptions of an AI proxy |
 | [`gctl ai subscription pause`](#gctl-ai-subscription-pause) | write | Pause a subscription |
@@ -322,6 +323,39 @@ gctl ai subscription key revoke <subId> <keyId>
 
 ```bash
 gctl ai subscription key revoke --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 83d5c945-20cc-417f-95c9-4520cca17f3c --dry-run -o json
+```
+
+**Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
+
+## gctl ai subscription key rotate
+
+Issue a new API key, revoke the previous ones and write the new key to a new file
+
+Rotate the API key of an ACCEPTED or PAUSED subscription in one run: issue a new key (what 'key renew' does), revoke every key that was active before it at once (what 'key revoke' does; callers that still use one are refused, and it cannot be undone), then write the new key to a new file with mode 0600 (what 'key reveal' does: the key is never printed, stdout carries only the path and the byte count). The file is checked first: an existing path or a symbolic link is refused before any request. Dangerous (it reveals a key and revokes keys): the plan lists each request and needs --confirm. Each run issues another key. When a step after the renew fails, the error names the new key: write it with 'key reveal --key &lt;keyId&gt;' and revoke the rest with 'key revoke'.
+
+```text
+gctl ai subscription key rotate <subId> -f <file>
+```
+
+| Tier | Max tier | Dry run | Idempotent | gctl-ro | Surfaces |
+|---|---|---|---|---|---|
+| dangerous | dangerous | client | no | no | management, gamma |
+
+**Flags**
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--api` | string |  | The API id of the LLM, MCP or A2A proxy (required) |
+| `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
+| `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
+| `-f`, `--file` | string |  | New file to write the new key to (required; an existing path or a symbolic link is refused) |
+| `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
+
+**Examples**
+
+```bash
+gctl ai subscription key rotate --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 -f ./new-key.txt --dry-run -o json
+gctl ai subscription key rotate --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 -f ./new-key.txt --confirm <token>
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
