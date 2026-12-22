@@ -45,8 +45,8 @@ the rest. Results are JSON on stdout (`-o json`), errors a JSON envelope on stde
 ## Find the command (one call)
 
 ```bash
-gctl commands <keywords>                      # e.g. gctl commands rate limit mcp  -> best matches first
-gctl <path> --help                            # short form for agents; gctl help --full <path> for everything
+gctl commands <keywords>                      # e.g. gctl commands rate limit mcp  -> best matches, each with its usage and required flags
+gctl <path> --help                            # only when the usage line is not enough; gctl help --full <path> for everything
 gctl-ro --context <ctx> ai capabilities -o json   # what this server supports (a group with available=false: say so)
 ```
 

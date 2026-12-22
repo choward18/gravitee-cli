@@ -51,8 +51,9 @@ func newCommandsCmd(f *factory.Factory, roTree func() *cobra.Command) *cobra.Com
 		Long: "List every leaf command. With --json, each entry carries path, flags, tier, max tier, idempotent, " +
 			"dry-run mode, requires, surfaces and availableInReadOnly, so agents never need to scrape --help. " +
 			"Keywords search the path, aliases, description, flags and examples, best match first (every keyword " +
-			"must match; when no command matches them all, any keyword does), and keep the best --limit matches. " +
-			"--brief keeps path, tier, dryRun, args and short in the JSON.",
+			"must match; when no command matches them all, any keyword does), and keep the best --limit matches; " +
+			"each match shows its usage line and required flags. --brief keeps path, tier, dryRun, args, short, " +
+			"usage and required (the names of the required flags) in the JSON.",
 		Example: `  gctl commands mcp proxy flows
   gctl commands --brief --json api key revoke
   gctl commands --json --prefix ai
@@ -71,7 +72,7 @@ func newCommandsCmd(f *factory.Factory, roTree func() *cobra.Command) *cobra.Com
 	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Print JSON (also enabled by GCTL_OUTPUT=json)")
 	cmd.Flags().StringVar(&opts.prefix, "prefix", "", "Only commands whose path starts with these words (e.g. \"ai mcp-proxy\")")
 	cmd.Flags().StringVar(&opts.tier, "tier", "", "Only commands of this tier: read, write or dangerous")
-	cmd.Flags().BoolVar(&opts.brief, "brief", false, "With --json, keep only path, tier, dryRun, args and short")
+	cmd.Flags().BoolVar(&opts.brief, "brief", false, "With --json, keep only path, tier, dryRun, args, short, usage and required")
 	cmd.Flags().IntVar(&opts.limit, "limit", defaultSearchLimit, "With keywords, the most matches to list (0: all)")
 	cmd.Flags().BoolVar(&opts.includeHidden, "include-hidden", false, "Also list hidden commands, such as unimplemented stubs")
 	cmdmeta.FlagEnum(cmd, "tier", cmdmeta.TierRead, cmdmeta.TierWrite, cmdmeta.TierDangerous)
@@ -101,7 +102,7 @@ func runCommands(f *factory.Factory, root *cobra.Command, roTree func() *cobra.C
 		var err error
 
 		if opts.brief {
-			data, err = redact.Marshal(briefOf(infos))
+			data, err = redact.Marshal(briefOf(infos, usageLines(root)))
 		} else {
 			data, err = redact.Marshal(infos)
 		}
@@ -115,6 +116,12 @@ func runCommands(f *factory.Factory, root *cobra.Command, roTree func() *cobra.C
 		p := printer.New(printer.FormatJSON, f.IOStreams.Out, f.IOStreams.Err, false, false)
 
 		return p.PrintDetail(pretty)
+	}
+
+	if len(opts.keywords) > 0 {
+		printMatches(f.IOStreams.Out, infos, usageLines(root))
+
+		return nil
 	}
 
 	p := printer.New(printer.FormatTable, f.IOStreams.Out, f.IOStreams.Err, false, false)

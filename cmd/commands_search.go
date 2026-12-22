@@ -16,34 +16,98 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
 )
 
 const defaultSearchLimit = 15
 
-// briefCommand is one entry of `commands --brief --json`.
+// briefCommand is one entry of `commands --brief --json`. Usage and
+// Required say how to call it, so a search needs no --help after it.
 type briefCommand struct {
-	Path   string `json:"path"`
-	Tier   string `json:"tier"`
-	DryRun string `json:"dryRun"`
-	Args   string `json:"args"`
-	Short  string `json:"short"`
+	Required []string `json:"required"`
+	Path     string   `json:"path"`
+	Tier     string   `json:"tier"`
+	DryRun   string   `json:"dryRun"`
+	Args     string   `json:"args"`
+	Short    string   `json:"short"`
+	Usage    string   `json:"usage"`
 }
 
-func briefOf(infos []cmdmeta.CommandInfo) []briefCommand {
+func briefOf(infos []cmdmeta.CommandInfo, usage map[string]string) []briefCommand {
 	out := make([]briefCommand, 0, len(infos))
 	for _, i := range infos {
-		out = append(out, briefCommand{Path: i.Path, Tier: i.Tier, DryRun: i.DryRun, Args: i.Args, Short: i.Short})
+		out = append(out, briefCommand{
+			Path: i.Path, Tier: i.Tier, DryRun: i.DryRun, Args: i.Args, Short: i.Short,
+			Usage: usage[i.Path], Required: requiredFlags(i),
+		})
 	}
 
 	return out
+}
+
+// usageLines maps each leaf's path to its usage line without the binary
+// name ("apim api audit <apiId> [flags]").
+func usageLines(root *cobra.Command) map[string]string {
+	out := map[string]string{}
+
+	for _, c := range cmdmeta.Leaves(root) {
+		out[cmdmeta.RelPath(c)] = strings.TrimPrefix(c.UseLine(), root.Name()+" ")
+	}
+
+	return out
+}
+
+// requiredFlags names the command's own required flags.
+func requiredFlags(i cmdmeta.CommandInfo) []string {
+	out := []string{}
+
+	for _, fl := range i.Flags {
+		if fl.Required && !fl.Inherited {
+			out = append(out, fl.Name)
+		}
+	}
+
+	return out
+}
+
+// printMatches is the text form of a keyword search: each match with its
+// tier, whether gctl-ro has it, its description, its usage line and its
+// required flags.
+func printMatches(w io.Writer, infos []cmdmeta.CommandInfo, usage map[string]string) {
+	for n, i := range infos {
+		if n > 0 {
+			fmt.Fprintln(w)
+		}
+
+		ro := "no"
+		if i.AvailableInReadOnly {
+			ro = "yes"
+		}
+
+		fmt.Fprintf(w, "%s  [%s, gctl-ro: %s]  %s\n", aicmd.Cell(i.Path), aicmd.Cell(i.Tier), ro, aicmd.Cell(i.Short))
+		fmt.Fprintf(w, "  Usage: %s\n", aicmd.Cell(usage[i.Path]))
+
+		var req []string
+
+		for _, fl := range i.Flags {
+			if fl.Required && !fl.Inherited {
+				req = append(req, "--"+fl.Name+" <"+fl.Type+">")
+			}
+		}
+
+		if len(req) > 0 {
+			fmt.Fprintf(w, "  Required: %s\n", aicmd.Cell(strings.Join(req, " ")))
+		}
+	}
 }
 
 // searchText is what a keyword is matched against, by weight: the path and
