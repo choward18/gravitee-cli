@@ -33,6 +33,7 @@ var fileRefSkip = map[string]bool{
 	"ai authz schema base set":       true,
 	"ai edge daemon-auth cert enrol": true,
 	"ai subscription key reveal":     true,
+	"ai subscription key rotate":     true,
 	"ai agent card set":              true,
 }
 

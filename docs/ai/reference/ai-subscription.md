@@ -333,8 +333,6 @@ Issue a new API key, revoke the previous ones and write the new key to a new fil
 
 Rotate the API key of an ACCEPTED or PAUSED subscription in one run: issue a new key (what 'key renew' does), revoke every key that was active before it at once (what 'key revoke' does; callers that still use one are refused, and it cannot be undone), then write the new key to a new file with mode 0600 (what 'key reveal' does: the key is never printed, stdout carries only the path and the byte count). The file is checked first: an existing path or a symbolic link is refused before any request. Dangerous (it reveals a key and revokes keys): the plan lists each request and needs --confirm. Each run issues another key. When a step after the renew fails, the error names the new key: write it with 'key reveal --key &lt;keyId&gt;' and revoke the rest with 'key revoke'.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
-
 ```text
 gctl ai subscription key rotate <subId> -f <file>
 ```
