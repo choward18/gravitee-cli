@@ -54,10 +54,11 @@ gctl-ro --context <ctx> ai capabilities -o json   # what this server supports (a
 | Task | Command |
 |---|---|
 | LLM / MCP / A2A proxy | `ai llm-proxy create`, `ai mcp-proxy create`, `ai a2a-proxy create` |
+| Proxy, subscription and its key in one run | `ai mcp-proxy create … --subscribe <app> --key-file <f>` (or `ai llm-proxy create`); JWT plan: `--plan-security jwt --jwt-key-file <f> --subscribe <app> --client-id <id>` |
 | Plan, application, subscription | `ai plan create`, `ai application create`, `ai subscription create` |
 | Read an API key into a file | `ai subscription key reveal --api <apiId> <subId> -f <file>` |
-| Rotate / revoke a key | `ai subscription key renew`, `ai subscription key revoke` |
-| Rate limit or other policy on a proxy | `ai mcp-proxy get <id> --section flows -o json`, edit, `ai mcp-proxy set <id> --section flows -f <f>` |
+| Rotate / revoke a key | `ai subscription key rotate --api <apiId> <subId> -f <new-file>`, `ai subscription key renew`, `ai subscription key revoke` |
+| Rate limit or other policy on a proxy | new MCP proxy: `ai mcp-proxy create … --rate-limit 5/m`; else `ai mcp-proxy get <id> --section flows -o json`, edit, `ai mcp-proxy set <id> --section flows -f <f>` |
 | GAPL policy and a permit/deny check | `ai authz policy create`, `ai authz policy deploy`, `ai authz check` |
 | Stop / start (kill switch) | `ai agent stop`, `ai agent start`, `apim api stop`, `apim api start` |
 | Why did a gateway call fail | `gctl-ro ai explain <X-Gravitee-Transaction-Id> -o json` |
