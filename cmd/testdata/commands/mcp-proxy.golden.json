@@ -9,9 +9,20 @@
       "gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --upstream-auth-file auth.json --dry-run -o json",
       "gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --plan-config-file jwt.json --dry-run -o json",
       "gctl ai mcp-proxy create -f proxy.json",
-      "gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --tag internal --dry-run -o json"
+      "gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --tag internal --dry-run -o json",
+      "gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --rate-limit 5/m --subscribe team-assistant --key-file ./weather-key.txt --dry-run -o json",
+      "gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --jwt-key-file ./hmac.key --jwt-user-claim sub --subscribe team-assistant --client-id team-assistant --dry-run -o json"
     ],
     "flags": [
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "client-id",
+        "required": false,
+        "type": "string",
+        "usage": "With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates"
+      },
       {
         "default": "",
         "enum": [],
@@ -57,6 +68,50 @@
         "shorthand": "f",
         "type": "string",
         "usage": "Create from this JSON or YAML request body (AIM create shape)"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "jwt-key-file",
+        "required": false,
+        "type": "string",
+        "usage": "With --plan-security jwt: file holding the shared HMAC key or the PEM public key that verifies tokens (never printed)"
+      },
+      {
+        "default": "",
+        "enum": [
+          "HMAC_HS256",
+          "HMAC_HS384",
+          "HMAC_HS512",
+          "RSA_RS256",
+          "RSA_RS384",
+          "RSA_RS512"
+        ],
+        "inherited": false,
+        "name": "jwt-signature",
+        "required": false,
+        "type": "string",
+        "usage": "With --jwt-key-file: the token signature (default HMAC_HS256, or RSA_RS256 for a PEM key)"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "jwt-user-claim",
+        "required": false,
+        "type": "string",
+        "usage": "With --jwt-key-file: the claim that names the user (the plan's userClaim)"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "escalatesTo": "dangerous",
+        "inherited": false,
+        "name": "key-file",
+        "required": false,
+        "type": "string",
+        "usage": "With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous)"
       },
       {
         "default": "",
@@ -121,10 +176,28 @@
         "default": "",
         "enum": [],
         "inherited": false,
+        "name": "rate-limit",
+        "required": false,
+        "type": "string",
+        "usage": "Add a rate-limit flow: \u003cN\u003e/\u003cs|m|h\u003e calls (e.g. 5/m) on every request"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
         "name": "server-url",
         "required": false,
         "type": "string",
         "usage": "Upstream MCP server URL"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "subscribe",
+        "required": false,
+        "type": "string",
+        "usage": "After the create, subscribe this application (name or id; an unknown name is created) to the new plan"
       },
       {
         "default": "[]",
