@@ -6,9 +6,19 @@
     "dryRun": "client",
     "examples": [
       "gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini",
-      "gctl ai llm-proxy create -f proxy.json --dry-run -o json"
+      "gctl ai llm-proxy create -f proxy.json --dry-run -o json",
+      "gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini --deploy --subscribe team-assistant --key-file ./team-llm-key.txt --dry-run -o json"
     ],
     "flags": [
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "client-id",
+        "required": false,
+        "type": "string",
+        "usage": "With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates"
+      },
       {
         "default": "",
         "enum": [],
@@ -81,6 +91,16 @@
         "usage": "Inline provider: request format"
       },
       {
+        "default": "",
+        "enum": [],
+        "escalatesTo": "dangerous",
+        "inherited": false,
+        "name": "key-file",
+        "required": false,
+        "type": "string",
+        "usage": "With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous)"
+      },
+      {
         "default": "[]",
         "enum": [],
         "inherited": false,
@@ -118,6 +138,15 @@
         "required": false,
         "type": "string",
         "usage": "Inline provider: name (default \u003cname\u003e-provider)"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "subscribe",
+        "required": false,
+        "type": "string",
+        "usage": "After the create, subscribe this application (name or id; an unknown name is created) to the new plan"
       },
       {
         "default": "",

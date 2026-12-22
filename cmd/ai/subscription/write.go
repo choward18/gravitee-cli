@@ -175,6 +175,14 @@ func existingFields(f *factory.Factory, apiID, planID, appID string, live map[st
 	return out, nil
 }
 
+// Create subscribes appID to planID of the AI proxy apiID of type t (no
+// metadata), reads the subscription back and returns the action 'ai
+// subscription create' prints. It checks neither the plan nor an existing
+// subscription: the caller has.
+func Create(f *factory.Factory, t gamma.ProxyType, apiID, planID, appID string) (aicmd.Action, error) {
+	return createSubscription(f, t, apiID, planID, appID, nil)
+}
+
 // createSubscription sends the create (the v2 route when there is metadata,
 // which the AIM route does not take) and reads it back.
 func createSubscription(f *factory.Factory, t gamma.ProxyType, apiID, planID, appID string, md map[string]string) (aicmd.Action, error) {
