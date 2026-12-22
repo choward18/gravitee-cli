@@ -111,6 +111,9 @@ type Result struct {
 	Authz       Authz    `json:"authz"`
 	LikelyCause Cause    `json:"likelyCause"`
 	Next        []string `json:"next"`
+	// subCause is the subscription cause found by run, which replaces a
+	// plan-unresolvable or unknown cause.
+	subCause *Cause
 }
 
 // Log is the allow-listed part of a v2 connection log.
@@ -199,6 +202,11 @@ func NewCommands(f *factory.Factory) []*cobra.Command {
 			"then GET logs/decisions/{eventId}). The result holds the API, plan, application, status, error key and " +
 			"component, warnings, MCP method and endpoint (no userinfo or query), the decisions (decision, matched " +
 			"rules, reasons, PDP, policy generation), a likely cause from a fixed table, and read-only next commands. " +
+			"When a credential was refused (401 or 403, GATEWAY_PLAN_UNRESOLVABLE or an API key error), it reads the " +
+			"current status of the subscriptions of the API (GET {V2}/apis/{id}/subscriptions, never the API keys): " +
+			"those of the application when the log names it, else those of the plan the key was refused for; a PAUSED " +
+			"or CLOSED one becomes the likely cause (SUBSCRIPTION_PAUSED, SUBSCRIPTION_CLOSED) with its id. A revoked " +
+			"or expired key of an active subscription is logged like an unknown key and is not told apart. " +
 			"Headers, bodies, the subject and approval data are never part of it. Limits: verified on self-hosted " +
 			"4.14.3 only (SaaS not verified); A2A proxy requests are not in the environment log search on 4.14.3; " +
 			"approval state is not joined; EL condition and plan-selection failures are not recorded in warnings on " +
@@ -282,11 +290,19 @@ func run(f *factory.Factory, o *options, id string) error {
 		return err
 	}
 
+	if c := likelyCause(res.Log, res.Authz).Code; c == CausePlanUnresolvable || c == CauseUnknown {
+		res.subCause = subscriptionCause(svc, hit.item, res.Log)
+	}
+
 	return printResult(f, p, res)
 }
 
 func printResult(f *factory.Factory, p *aicmd.Printer, res Result) error {
 	res.LikelyCause = likelyCause(res.Log, res.Authz)
+	if res.subCause != nil {
+		res.LikelyCause = *res.subCause
+	}
+
 	res.Next = nextCommands(rootName(f), res)
 
 	if aicmd.IsStructured(p.Format()) {
@@ -716,6 +732,10 @@ func nextCommands(bin string, r Result) []string {
 		}
 	}
 
+	if s := r.LikelyCause.Subscription; s != nil && ValidID(s.ID) {
+		next = append(next, bin+" apim subscription get "+s.ID+" --api "+api)
+	}
+
 	return append(next, bin+" ai doctor --api "+api)
 }
 
@@ -791,6 +811,7 @@ func printText(f *factory.Factory, r Result) error {
 	}
 
 	row("LIKELY CAUSE", r.LikelyCause.Text)
+	row("SUBSCRIPTION", subscriptionLine(r.LikelyCause.Subscription))
 
 	for _, n := range r.Next {
 		row("NEXT", n)
@@ -799,4 +820,22 @@ func printText(f *factory.Factory, r Result) error {
 	_, err := f.IOStreams.Out.Write([]byte(b.String()))
 
 	return err
+}
+
+// subscriptionLine is the text row of a subscription cause ("" for none).
+func subscriptionLine(s *Subscription) string {
+	if s == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("%s %s (plan %s, application %s; matched by %s)", s.ID, s.Status, orDash(s.PlanID),
+		orDash(s.ApplicationID), s.MatchedBy)
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+
+	return s
 }

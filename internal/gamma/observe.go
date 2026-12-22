@@ -17,6 +17,7 @@ package gamma
 import (
 	"net/url"
 	"strconv"
+	"strings"
 
 	"gravitee.io/gctl/internal/client"
 	"gravitee.io/gctl/internal/redact"
@@ -47,6 +48,11 @@ type ObserveService interface {
 	// paging query: the server's first page (20 items on 4.14.3). With no
 	// query the path is one the gctl-ro POST allow-list admits (ai explain).
 	SearchLogsFirstPage(body any) ([]byte, error)
+	// APISubscriptionsByStatus is GET {V2}/apis/{id}/subscriptions with
+	// the statuses, planIds and applicationIds filters (comma-joined; an
+	// empty list is no filter) and perPage=100: the subscription status
+	// read of ai explain. It never reads API keys.
+	APISubscriptionsByStatus(apiID string, statuses, planIDs, appIDs []string) ([]byte, error)
 	// SearchEnvLogs is POST {V2}/logs/search with no paging query: the
 	// environment-wide v4 connection log search, first page (10 items on
 	// 4.14.3). A2A proxy requests are not in it on 4.14.3 (observed live).
@@ -126,6 +132,13 @@ func (s *service) SearchLogsFirstPage(body any) ([]byte, error) {
 	path, err := s.obs().Lit("logs", "search").Build()
 
 	return s.post(path, err, body)
+}
+
+// APISubscriptionsByStatus implements ObserveService.
+func (s *service) APISubscriptionsByStatus(apiID string, statuses, planIDs, appIDs []string) ([]byte, error) {
+	return s.get(s.v2().Lit("apis").ID(apiID).Lit("subscriptions").
+		Query("statuses", strings.Join(statuses, ",")).Query("planIds", strings.Join(planIDs, ",")).
+		Query("applicationIds", strings.Join(appIDs, ",")).Query("perPage", "100").Build())
 }
 
 // SearchEnvLogs implements ObserveService.
