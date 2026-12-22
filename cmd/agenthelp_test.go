@@ -15,6 +15,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -101,5 +102,66 @@ func TestCommandsKeywordSearch(t *testing.T) {
 		if !strings.Contains(strings.SplitN(r.stdout, "}", 2)[0], `"path": "`+want+`"`) {
 			t.Errorf("%q: first match is not %s:\n%s", q, want, r.stdout)
 		}
+	}
+}
+
+// A search shows how to call each match, so no --help is needed after it:
+// the usage line and the required flags in text, usage and required in
+// --brief --json. The listing without keywords keeps its table.
+func TestCommandsSearchShowsUsage(t *testing.T) {
+	isolate(t)
+
+	r := runArgs(t, false, "commands", "--limit", "1", "subscription", "create", "apim")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.stderr)
+	}
+
+	for _, want := range []string{
+		"apim subscription create  [write, gctl-ro: no]",
+		"  Usage: apim subscription create --api <apiId> --plan <planId> --app <appId> [flags]",
+		"  Required: --api <string> --app <string> --plan <string>",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("text search lacks %q:\n%s", want, r.stdout)
+		}
+	}
+
+	if strings.Contains(r.stdout, "gctl apim") {
+		t.Errorf("the usage line keeps the binary name:\n%s", r.stdout)
+	}
+
+	r = runArgs(t, false, "commands", "--brief", "--json", "--limit", "1", "subscription", "create", "apim")
+
+	var brief []struct {
+		Path     string   `json:"path"`
+		Usage    string   `json:"usage"`
+		Required []string `json:"required"`
+	}
+
+	if err := json.Unmarshal([]byte(r.stdout), &brief); err != nil || len(brief) != 1 {
+		t.Fatalf("brief: %v\n%s", err, r.stdout)
+	}
+
+	if b := brief[0]; b.Path != "apim subscription create" || b.Usage != "apim subscription create --api <apiId> --plan <planId> --app <appId> [flags]" ||
+		strings.Join(b.Required, ",") != "api,app,plan" {
+		t.Fatalf("brief = %+v", b)
+	}
+
+	// A match without required flags has an empty list, never null.
+	r = runArgs(t, false, "commands", "--brief", "--json", "--limit", "1", "apim", "api", "audit")
+	if !strings.Contains(r.stdout, `"required": []`) || !strings.Contains(r.stdout, `"usage": "apim api audit`) {
+		t.Fatalf("brief audit:\n%s", r.stdout)
+	}
+
+	// gctl-ro strips its own name.
+	r = runArgs(t, true, "commands", "--limit", "1", "apim", "api", "audit")
+	if !strings.Contains(r.stdout, "  Usage: apim api audit <apiId> [flags]") {
+		t.Fatalf("gctl-ro search:\n%s", r.stdout)
+	}
+
+	// Without keywords: the table, unchanged.
+	r = runArgs(t, false, "commands", "--prefix", "apim api")
+	if !strings.HasPrefix(r.stdout, "PATH") || strings.Contains(r.stdout, "Usage:") {
+		t.Fatalf("table:\n%s", r.stdout)
 	}
 }
