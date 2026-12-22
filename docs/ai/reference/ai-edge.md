@@ -73,6 +73,8 @@ Create an edge API
 
 Create the gateway API an edge route targets (POST {EDGE}/apis {agentId, name, routePath, path}). --agent is an agent template id ('gctl ai edge agent-template list'); --route-path defaults to the template's first route. The server creates a stopped LLM proxy with a keyless published plan; it does not change the edge configuration (add the route with 'gctl ai edge config apply'). A name that already exists exits 6 and sends nothing. The command reads the API back and exits 6 if it differs.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai edge api create
 ```
@@ -184,6 +186,8 @@ Replace the edge configuration from a file
 
 Replace the whole edge configuration (PUT {EDGE}/configuration), or one section with --section proxy|shadow-ai|urls (PUT {EDGE}/configuration/&lt;section&gt;), from a JSON file. The command reads the current configuration, refuses any change to gatewayUrl or reactorUrl (they lock after the first save; exit 2, nothing sent), always validates the proxy section first (POST {EDGE}/configuration/_validate, nothing saved; exit 10 on a FAIL/NOT_MET check), then prints a plan. An unchanged file is a no-op with no PUT. This replaces an environment-wide singleton, so it is dangerous: confirm with --confirm &lt;token&gt; from --dry-run (or --yes on a terminal). After the PUT it reads the configuration back and exits 6 if it differs from the file.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai edge config apply
 ```
@@ -240,6 +244,8 @@ gctl ai edge config get -o json > edge.json
 Validate the edge configuration
 
 Validate the deployed edge configuration (GET {EDGE}/configuration/validation), or a draft with -f (POST {EDGE}/configuration/_validate, nothing is saved). The draft may be a whole configuration or its proxy section. Exit 10 when a check has severity FAIL and status NOT_MET; NOT_APPLICABLE is never a failure.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai edge config validate

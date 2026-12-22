@@ -52,6 +52,15 @@ needed.
   real value.
 - Secrets go in through files or stdin (`--secret-stdin`, `--token-stdin`, `--auth-header-stdin`), never as flag
   values, which other users of the machine can see in the process list.
+- A request body read with `-f` (a file or `-` for stdin) can name a secret instead of holding it: a string value of
+  exactly `"@file:<path>"` is replaced by the content of that file, trailing newline removed, so an agent can write
+  `{"resolverParameter": "@file:jwt-secret.txt"}` without ever reading the secret. The path is relative to the
+  current directory or absolute; a symbolic link, a file that is not a regular file, a file over 64 KiB and a file
+  that is not valid UTF-8 are refused (exit `7`, naming the JSON pointer of the field, never the content). The value
+  is a secret wherever it sits: plans and dry-run bodies mask it (`********`), it is masked in everything gctl prints
+  afterwards (a server that echoes it back included), and `--debug` never shows bodies. Every command that resolves
+  `@file:` says so in its help. Manifests (`ai apply`, `ai diff`) do not resolve it: they use `valueFrom.file`, which
+  stays inside the manifest's directory.
 - One rule for secrets a command gets back, in both binaries and every `-o` format: the value is masked
   (`********`) and leaves gctl only through a **new** file with mode `0600` (`--secret-file`, `-f` or
   `--token-file`; an existing path or a symbolic link is refused). `ai subscription key reveal` (any v4 API, not only

@@ -59,11 +59,13 @@ gctl ai a2a-proxy agent-options -o json
 
 Create an A2A proxy
 
-Create an A2A proxy from a document (-f: {name, contextPath, targetUrl, agentId?, plans}) or from flags. Without -f the proxy gets one published API key plan (the key in a header); --keyless gives it the console's KEY_LESS plan instead. The server starts and deploys the new proxy, so a KEY_LESS plan (from --keyless or in -f) opens it to anyone who reaches the gateway: that create is dangerous and needs --confirm.  
-  
---agent fronts a catalog agent. The agent must be running (gctl refuses a stopped agent with exit 6: a new front would bypass its kill switch; 'agent start' reverses a containment and is dangerous), must declare an HTTP A2A endpoint (JSONRPC or HTTP+JSON), and must not be fronted already. The target is one of its endpoints: without --target-url, the first one; any other --target-url is refused (exit 2). Once created, the target of an agent-fronted proxy cannot change.  
-  
+Create an A2A proxy from a document (-f: {name, contextPath, targetUrl, agentId?, plans}) or from flags. Without -f the proxy gets one published API key plan (the key in a header); --keyless gives it the console's KEY_LESS plan instead. The server starts and deploys the new proxy, so a KEY_LESS plan (from --keyless or in -f) opens it to anyone who reaches the gateway: that create is dangerous and needs --confirm.
+
+--agent fronts a catalog agent. The agent must be running (gctl refuses a stopped agent with exit 6: a new front would bypass its kill switch; 'agent start' reverses a containment and is dangerous), must declare an HTTP A2A endpoint (JSONRPC or HTTP+JSON), and must not be fronted already. The target is one of its endpoints: without --target-url, the first one; any other --target-url is refused (exit 2). Once created, the target of an agent-fronted proxy cannot change.
+
 Planning sends the context path to the server's path check (a POST that stores nothing).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai a2a-proxy create
@@ -258,6 +260,8 @@ Create an A2A proxy from an export document
 
 Create a proxy from an export document (-f). Planning sends the document to the server's import preview (which stores nothing) and summarises it in the plan; --dry-run stops there. A document with masked secrets is refused. A document with a KEY_LESS plan opens the proxy to anyone who reaches the gateway: that import is dangerous and needs --confirm.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai a2a-proxy import
 ```
@@ -319,6 +323,8 @@ Replace the whole definition of an A2A proxy
 
 Replace the proxy's definition with an export document (-f). A whole replace can drop a policy step (an authz PEP, for one), so it is dangerous. Planning sends the document to the server's import preview (which stores nothing; shown by a live probe) and summarises it in the plan; the proxy needs a deploy afterwards.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai a2a-proxy reimport <apiId>
 ```
@@ -350,6 +356,8 @@ gctl ai a2a-proxy reimport <apiId> -f a2a-export.json --confirm <token>
 Replace the flows (rate limits and other policies) or analytics of an A2A proxy, then deploy it
 
 Replace one section of an A2A proxy with the -f body: flows ({flows, flowExecution?}, the shape 'gctl ai a2a-proxy get &lt;apiId&gt; --section flows -o json' prints, or a list of flows) or analytics (the analytics object: logging, tracing, sampling). Both are written on the management v2 API definition (PUT with If-Match; the rest of the definition is sent back as read): AIM has no route for them. A body equal to the stored section makes no PUT. A flows body without flowExecution keeps the stored one; plan flows are not set here ('gctl apim plan update'). The plan is dangerous (confirm token) when the change removes or disables any policy step (an authz PEP included), adds, enables or changes a step of any policy (a step that can send request data to another host, run a script or set identity says so), changes the selectors or condition of the flow that holds an enabled step, changes the flow execution, turns analytics off, or makes logging record headers or payloads. A new flow with no step, or adding or enabling a rate-limit, quota or spike-arrest step, stays a write ('gctl ai apply' treats any flows change as dangerous). The proxy is deployed afterwards only when it was DEPLOYED before the change (so no earlier pending change is published with it), unless --no-deploy.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai a2a-proxy set <apiId>
@@ -385,6 +393,8 @@ gctl ai a2a-proxy set <apiId> --section analytics -f analytics.json --confirm <t
 Replace the upstream connection of an A2A proxy
 
 Replace the proxy's target and upstream credentials with -f ({targetUrl, upstreamAuth?}), then deploy (unless --no-deploy). Replacing a credential is dangerous. The plan shows the target host before and after and the upstreamAuth type change. Secrets enter through the file only and are never printed. A document without secrets that equals the stored connection sends nothing; a document with a secret is always sent. Without upstreamAuth, the server keeps the stored one. The target of a proxy that fronts a catalog agent cannot change: gctl refuses it (exit 2), like the server.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai a2a-proxy set-connection <apiId>

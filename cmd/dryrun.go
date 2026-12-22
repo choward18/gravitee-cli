@@ -25,6 +25,7 @@ import (
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/printer"
 )
 
@@ -125,7 +126,7 @@ func finishDryRun(f *factory.Factory, executed *cobra.Command, err error, args [
 		Tier:       tier,
 		Target:     aicmd.TargetOf(f),
 		Items:      []aicmd.PlanItem{{Action: actionOf(stop.Method), Method: stop.Method, Path: stop.Path}},
-		Body:       stop.Body,
+		Body:       fileref.MaskValue(stop.Body),
 		Notes: []string{"Nothing was sent: gctl stopped before this request. A command that writes more than once " +
 			"shows only its first write; the later ones depend on its response."},
 		DryRun: true,

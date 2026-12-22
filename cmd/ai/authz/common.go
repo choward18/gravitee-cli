@@ -35,6 +35,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/gamma"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
@@ -308,6 +309,14 @@ func readRegularFile(path string) ([]byte, error) {
 func readJSON(f *factory.Factory, path string) (json.RawMessage, error) {
 	data, err := readInput(f, path, "-f")
 	if err != nil {
+		return nil, err
+	}
+
+	if _, err = decodeAny(data); err != nil {
+		return nil, clierr.Usage("-f %q is not valid JSON", clierr.Sanitize(path))
+	}
+
+	if data, err = fileref.ResolveJSON(data); err != nil {
 		return nil, err
 	}
 

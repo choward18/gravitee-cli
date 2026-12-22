@@ -155,6 +155,8 @@ Create a knowledge entry
 
 Create a knowledge entry from a KnowledgeRequest document (-f: {sourceId, definition{name, type, uri | content}}). The server keeps definition.name unique in the environment, in any case: gctl looks it up first. When a knowledge entry with that name already matches the request (same sourceId, every given definition field equal) nothing is sent and the status is "exists"; any other holder of it exits 6 with nothing sent.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai catalog knowledge create
 ```
@@ -303,6 +305,8 @@ Update a knowledge entry from a merge-patch document
 
 Merge the -f document (RFC 7386 JSON merge patch) into the knowledge entry's current request fields and send the result (the server replaces the whole object). A patch that changes nothing sends nothing; a patch that sets a secret field is always sent. Updatable fields: sourceId, entityId, definition, metadata. The read-back must hold every field the patch sets (secret fields are not compared): otherwise the update exits 6 after the write. The server checks neither rule of the create on an update (it would store a second entry with a taken name, or an entry without a type): gctl refuses a new name another knowledge entry holds, in any case (exit 6, nothing sent), and a definition left without a type (exit 2). The entityId and slug stay when the name changes; set entityId to change them.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai catalog knowledge update <id>
 ```
@@ -333,6 +337,8 @@ gctl ai catalog knowledge update <id> -f patch.yaml --dry-run -o json
 Create a catalog model
 
 Create a model from a ModelRequest document (-f: {sourceId, definition{name, queryName, provider, …}}) or from --source plus --definition-file. The server keeps definition.queryName unique per slug: in its source, in any case, and among the sources without a slug: gctl looks it up first. When a catalog model with that queryName already matches the request (same sourceId, every given definition field equal) nothing is sent and the status is "exists"; any other holder of it exits 6 with nothing sent.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai catalog model create
@@ -452,6 +458,8 @@ gctl ai catalog model list --providers -o json
 Update a catalog model from a merge-patch document
 
 Merge the -f document (RFC 7386 JSON merge patch) into the catalog model's current request fields and send the result (the server replaces the whole object). A patch that changes nothing sends nothing; a patch that sets a secret field is always sent. Updatable fields: sourceId, entityId, definition, metadata. The read-back must hold every field the patch sets (secret fields are not compared): otherwise the update exits 6 after the write. The server checks the queryName on an update only as given (the create also refuses it in another case, and the PUT leaves the slug as it was): gctl refuses a new queryName another model of the target source holds, in any case (exit 6, nothing sent). Moving the model to another source (sourceId) is dangerous: the model is then called through that provider's base URL and credential, and 4.14.3 lets an LLM proxy that uses the model keep naming the old source; the plan asks for a confirmation token.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai catalog model update <id>
@@ -597,6 +605,8 @@ Add models by hand to an LLM provider source
 
 Add the models of -f ({models:[ModelDefinition]}, 1 to 100 objects; gctl refuses anything else with exit 2 before any call) to an LLM provider source, custom or made from a template; any other source kind is a 400 source.not_custom (exit 7). The answer lists the models created and one error per refused model ({code, index, message}: model.query_name.required, or model.query_name_taken for a queryName the source already holds, also earlier in the same document): a refused model does not fail the command (exit 0), so a re-run creates nothing and lists one model.query_name_taken per model.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai catalog source add-models <id>
 ```
@@ -629,6 +639,8 @@ List the deployments of an Azure account no provider holds yet
 
 Ask the server to list an Azure account's deployments ({subscriptionId, resourceGroup, accountName, azureToken? | discoveryCredentialId?, apiVersion?} in -f). Nothing is stored; the control plane calls the Azure management API: a pasted azureToken wins, else Gravitee signs in with the OAUTH2 platform credential discoveryCredentialId names. The answer lists the deployments as model import candidates. Missing coordinates (400 source.input.invalid), no token and no credential (llm-provider.azure-token-required), an unknown credential (llm-provider.credential.not-found) or a refused sign-in exit 7. The token is never printed.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai catalog source azure-deployments
 ```
@@ -660,6 +672,8 @@ gctl ai catalog source azure-deployments -f azure.yaml --confirm <token> -o json
 Create a catalog source
 
 Create a source from a CatalogSourceRequest document (-f: {sourceKind, definition}) or from --kind plus --definition-file. The server keys sources by name: MCP server (mcp.server), LLM provider and agent-provider sources are known by their definition name, and the manual source is an environment singleton. A create that names an existing source is answered with THAT source (HTTP 200, nothing changed). gctl looks the name up first: when the source exists it sends nothing and reports status "exists" with its id; it reports "created" only for a source the request made. Never delete an "exists" source as if this run had created it. A secret the server stores masked cannot be compared: "exists" then lists its field path in unverifiedSecretFields and warns on stderr, because a create never changes an existing source; set a new secret with 'gctl ai catalog source update'. The definition needs its type (manual and mcp.manual: manual, mcp.server: mcp-gateway, llm.provider.*: llm-provider, agent.provider.*: agent-provider); without it gctl refuses the request (exit 2, nothing sent: the server would answer only "sourceKind and definition are required"). --kind manual without --definition-file sends the manual source's definition {type: manual, name: manual}.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai catalog source create
@@ -727,6 +741,8 @@ gctl ai catalog source delete <id> --confirm <token> -o json
 Discover what an MCP server offers, without saving it
 
 Ask the server to connect to the MCP server in -f ({endpoint, transport, authHeaderName?, authHeaderValue?, oauth?}) and list its capabilities (serverInfo, protocolVersion, tools, prompts, resources). Credentials are used for this call only; nothing is stored. The control plane makes the call: an endpoint it cannot reach is answered 400 discover.failed (exit 7).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai catalog source discover
@@ -877,6 +893,8 @@ gctl ai catalog source import-agents <id> --agent <agentId> --confirm <token> -o
 List the models a provider source can import
 
 Ask the provider which models it offers (a POST, so a provider token can travel in -f as {azureToken}). Nothing is stored; the control plane may call the provider. Only LLM provider sources made from a template (sourceKind llm.provider.*, not llm.provider.custom) offer models: gctl reads the source first and refuses any other kind (exit 2), because the server answers them with a 500 that is not worth retrying. Each candidate carries a candidateId for 'catalog source import-models' and alreadyImported.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai catalog source import-candidates <id>
@@ -1084,6 +1102,8 @@ Test an agent-provider configuration without saving it
 
 Ask the server to reach the agent provider with the configuration in -f ({providerId, configuration, sourceId?}; configuration is the plugin configuration as a JSON string, as on an agent-provider source; with sourceId a secret sent as ******** is the stored one). Nothing is stored; the control plane makes an outbound call. The answer is {success, message, elapsedMillis}: a provider that cannot be reached is success false with the reason in message (exit 0). A missing providerId, a plugin that is not deployed or a configuration its schema refuses is a 400 (exit 7). List the plugins with 'gctl ai plugin list --kind agent-provider'.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai catalog source test
 ```
@@ -1115,6 +1135,8 @@ gctl ai catalog source test -f provider-test.yaml --confirm <token> -o json
 Update a catalog source from a merge-patch document
 
 Merge the -f document (RFC 7386 JSON merge patch) into the catalog source's current request fields and send the result (the server replaces the whole object). A patch that changes nothing sends nothing; a patch that sets a secret field is always sent. Updatable fields: sourceKind, definition. The read-back must hold every field the patch sets (secret fields are not compared): otherwise the update exits 6 after the write. The server merges the stored credentials into the update, so a patch that moves an endpoint (baseUrl, url, endpoint, host), sets a secret field, points a credential reference elsewhere or changes the sourceKind plans as dangerous and needs --confirm.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai catalog source update <id>

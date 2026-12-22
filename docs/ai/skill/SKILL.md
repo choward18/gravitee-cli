@@ -39,7 +39,8 @@ the rest. Results are JSON on stdout (`-o json`), errors a JSON envelope on stde
    `4`); do not work around it with `curl`.
 9. **Read with `gctl-ro`, and never make gctl print a secret.** Output is masked: do not use the option that turns this off, not
    even to compare a value (a masked `********` in output does not mean the stored value is wrong). A secret you need goes
-   to a new `0600` file through the command that returns it (`-f <file>`).
+   to a new `0600` file through the command that returns it (`-f <file>`). A secret you must send stays unread: put
+   `"@file:<path>"` as the value in the `-f` body and gctl reads the file for you, never printing it.
 
 ## Find the command (one call)
 

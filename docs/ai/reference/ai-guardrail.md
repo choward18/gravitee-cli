@@ -61,6 +61,8 @@ Create a guardrail
 
 Create a guardrail (UNDEPLOYED) from a JSON body (-f) or from flags. --policy-file holds the policy steps as a JSON array ([{"name","policy","enabled","configuration"}]). A guardrail with the same name already exists: nothing is sent (status "exists"). Creating reaches no API: APIs opt in by referencing it. APIM 4.14 supports llm-proxy guardrails only: the server refuses mcp-proxy and a2a-proxy (exit 7).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai guardrail create
 ```
@@ -306,6 +308,8 @@ gctl ai guardrail undeploy 4f1d2e3c-6b7a-5c8d-9e0f-a1b2c3d4e5f6 --dry-run -o jso
 Update a guardrail
 
 Update a guardrail from a JSON document (-f) holding only the fields to change (name, description, phase, apiTypes, policies, resources); it is merged over the current guardrail and sent with the version read (If-Match), so a concurrent change fails instead of being overwritten. Nothing changes: nothing is sent. On a DEPLOYED or PENDING guardrail, removing, disabling or changing an enabled policy, or changing the phase, API types or resources, is dangerous and needs --confirm; 'gctl ai guardrail deploy' makes the same check against the deployed revision. The change is a draft until 'gctl ai guardrail deploy'.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai guardrail update <id>

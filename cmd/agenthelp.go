@@ -24,6 +24,7 @@ import (
 
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/cmdmeta"
+	"gravitee.io/gctl/internal/fileref"
 )
 
 // EnvHelp chooses the --help form: "short" or "full". Unset, the short
@@ -137,6 +138,10 @@ func shortHelp(c *cobra.Command) string {
 		}
 	} else if line := writeContract(c); line != "" {
 		b.WriteString(line + "\n")
+	}
+
+	if c.Annotations[keyFileRefs] == "true" {
+		b.WriteString(fileref.ShortHelp + "\n")
 	}
 
 	if flags := ownFlags(c); flags != "" {

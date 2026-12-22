@@ -32,6 +32,7 @@ import (
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/redact"
 )
 
@@ -67,6 +68,10 @@ func ReadBody(f *factory.Factory, path string) (map[string]any, error) {
 
 	body, err := ParseObject(data)
 	if err != nil {
+		return nil, err
+	}
+
+	if _, err := fileref.Resolve(body); err != nil {
 		return nil, err
 	}
 

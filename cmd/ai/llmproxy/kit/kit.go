@@ -36,6 +36,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/gamma"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
@@ -278,6 +279,10 @@ func ReadBody(f *factory.Factory, path string) (any, error) {
 	v, err := parseBody(raw)
 	if err != nil {
 		return nil, clierr.Usage("the body is not one JSON or YAML document: %s", clierr.Sanitize(err.Error()))
+	}
+
+	if v, err = fileref.Resolve(v); err != nil {
+		return nil, err
 	}
 
 	if p := MaskedPath(v); p != "" {
