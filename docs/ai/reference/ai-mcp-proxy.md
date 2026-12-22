@@ -47,7 +47,7 @@ limitations under the License.
 
 Create an MCP proxy
 
-Create a PROXY-mode MCP proxy in front of one upstream MCP server, with one plan (API key by default) and deploy it. --plan-security jwt or oauth2 takes the security configuration from --plan-config-file (the configuration 'gctl ai plan create --config-file' takes, URL hosts checked the same way); the AIM create drops some of its keys (a JWT plan's userClaim and useSystemProxy on 4.14), so gctl sets them through management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. The context path is checked first (exit 6 when it is taken). Upstream credentials come only from --upstream-auth-file or -f, never from a flag value. To curate catalog tools into one endpoint, use 'gctl ai mcp-studio create'. --tag (repeatable) gives the new API sharding tags (the key or id of an organization tag, 'gctl apim tag list'; an unknown tag is exit 5 before any write): gctl sets them on the API after the create (management v2 PUT with If-Match), reads them back and redeploys. A gateway started with sharding tags deploys only the APIs that share one of its tags, so an API with no tag answers 404 on such a gateway (the plan notes it); with --tag, gctl warns on stderr when no running gateway would deploy the API ('gctl apim gateway list --api &lt;id&gt;').
+Create a PROXY-mode MCP proxy in front of one upstream MCP server, with one plan (API key by default) and deploy it. --plan-security jwt or oauth2 takes the security configuration from --plan-config-file (the configuration 'gctl ai plan create --config-file' takes, URL hosts checked the same way); the AIM create drops some of its keys (a JWT plan's userClaim and useSystemProxy on 4.14), so gctl sets them through management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. Instead of a configuration file, a JWT plan can take its verification key from --jwt-key-file (a shared HMAC key, or a PEM public key; the GIVEN_KEY resolver), with --jwt-signature (default HMAC_HS256, or RSA_RS256 for a PEM key) and --jwt-user-claim: the key is never printed. --rate-limit &lt;N&gt;/&lt;s|m|h&gt; adds a flow with a rate-limit step (N calls per second, minute or hour on every request, counted per subscription) through management v2 like 'set --section flows', reads it back and redeploys; it reports rateLimit. --subscribe &lt;application name or id&gt; then subscribes that application to the new plan (an application name no active application has is created first, as 'gctl ai application create' does) and reports applicationId and subscriptionId; a keyless plan takes no subscription. On a JWT or OAuth2 plan the application is identified by its client_id: --client-id sets the client_id of the application --subscribe creates (an existing application must already have it). On an API key plan, --key-file &lt;path&gt; writes the subscription's API key to a new 0600 file (never printed; an existing path or a symbolic link is refused before anything is sent), as 'gctl ai subscription key reveal' does: revealing a key is dangerous, so --key-file makes the plan dangerous. The context path is checked first (exit 6 when it is taken). Upstream credentials come only from --upstream-auth-file or -f, never from a flag value. To curate catalog tools into one endpoint, use 'gctl ai mcp-studio create'. --tag (repeatable) gives the new API sharding tags (the key or id of an organization tag, 'gctl apim tag list'; an unknown tag is exit 5 before any write): gctl sets them on the API after the create (management v2 PUT with If-Match), reads them back and redeploys. A gateway started with sharding tags deploys only the APIs that share one of its tags, so an API with no tag answers 404 on such a gateway (the plan notes it); with --tag, gctl warns on stderr when no running gateway would deploy the API ('gctl apim gateway list --api &lt;id&gt;').
 
 ```text
 gctl ai mcp-proxy create
@@ -61,18 +61,25 @@ gctl ai mcp-proxy create
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--client-id` | string |  | With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates |
 | `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
 | `--context-path` | string |  | Gateway context path, e.g. /weather |
 | `--description` | string |  | Proxy description |
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
 | `-f`, `--file` | string |  | Create from this JSON or YAML request body (AIM create shape) |
+| `--jwt-key-file` | string |  | With --plan-security jwt: file holding the shared HMAC key or the PEM public key that verifies tokens (never printed) |
+| `--jwt-signature` | string |  | With --jwt-key-file: the token signature (default HMAC_HS256, or RSA_RS256 for a PEM key) (one of: HMAC_HS256, HMAC_HS384, HMAC_HS512, RSA_RS256, RSA_RS384, RSA_RS512) |
+| `--jwt-user-claim` | string |  | With --jwt-key-file: the claim that names the user (the plan's userClaim) |
+| `--key-file` | string |  | With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous) **Escalates the run to dangerous.** |
 | `--name` | string |  | Proxy name |
 | `--no-deploy` | bool |  | Create without deploying (the proxy stays STOPPED) |
 | `--plan-config-file` | string |  | JSON or YAML security configuration of a jwt or oauth2 plan (required for them) |
 | `--plan-name` | string | `Default` | Name of the plan |
 | `--plan-security` | string | `api-key` | Security of the plan: api-key, keyless, jwt or oauth2 (one of: api-key, keyless, jwt, oauth2) |
 | `--protocol-version` | stringSlice |  | Supported MCP protocol version (repeatable; server default when omitted) |
+| `--rate-limit` | string |  | Add a rate-limit flow: &lt;N&gt;/&lt;s\|m\|h&gt; calls (e.g. 5/m) on every request |
 | `--server-url` | string |  | Upstream MCP server URL |
+| `--subscribe` | string |  | After the create, subscribe this application (name or id; an unknown name is created) to the new plan |
 | `--tag` | stringSlice |  | Sharding tag key or id of the new API (repeatable): only gateways with a matching tag, or without tags, deploy it |
 | `--upstream-auth-file` | string |  | JSON or YAML upstream auth object ({type: bearer\|api-key\|basic\|passthrough\|none, …}) |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
@@ -85,6 +92,8 @@ gctl ai mcp-proxy create --name weather --context-path /weather --server-url htt
 gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --plan-config-file jwt.json --dry-run -o json
 gctl ai mcp-proxy create -f proxy.json
 gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --tag internal --dry-run -o json
+gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --rate-limit 5/m --subscribe team-assistant --key-file ./weather-key.txt --dry-run -o json
+gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --jwt-key-file ./hmac.key --jwt-user-claim sub --subscribe team-assistant --client-id team-assistant --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
