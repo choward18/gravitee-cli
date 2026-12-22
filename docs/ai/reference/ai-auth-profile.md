@@ -37,7 +37,7 @@ Create an auth profile (the secret is read from stdin)
 
 Create an auth profile. The name must be free: every auth profile is listed first (the server has no name filter), and a taken name stops with exit 6 before the POST, so a second run stores no second copy of the secret.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai auth-profile create
@@ -213,7 +213,7 @@ Update the non-secret fields of an auth profile (use rotate for the secret)
 
 Update an auth profile's name, expiry, service or owner from -f. A body with credentials is refused (that is 'rotate'). Fields already equal to the stored ones make no PUT.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai auth-profile update <id>

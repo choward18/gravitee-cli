@@ -63,11 +63,13 @@ func TestFileRefInStdinBody(t *testing.T) {
 	t.Cleanup(func() { fileref.Reset(); redact.ResetKnown() })
 
 	dir := t.TempDir()
-	secretPath := filepath.Join(dir, "jwt-secret.txt")
+	secretPath := "jwt-secret.txt"
 
-	if err := os.WriteFile(secretPath, []byte(fileRefSecret+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, secretPath), []byte(fileRefSecret+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Chdir(dir)
 
 	var (
 		mu   sync.Mutex
@@ -139,6 +141,9 @@ func TestFileRefRefusedBeforeAnyCall(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
+
+	t.Chdir(dir)
+	link = "link.txt"
 
 	srv, writes := writeRecorder(t)
 	isolate(t)

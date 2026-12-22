@@ -46,7 +46,7 @@ Create an AM agent
 
 Create an agent client in an AM domain through AIM (POST …/agents {name, agentType, …}). AM returns the client secret once: it is written to --secret-file (mode 0600; an existing file is refused unless --force, a symbolic link always) and never printed; stdout carries {path, bytes}. A name that already exists in the domain exits 6 and sends nothing (AM itself would store a second agent under the same name), so a re-run never creates a duplicate client. The command reads the agent back and exits 6 if it differs.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai identity am-agent create
@@ -179,7 +179,7 @@ Replace the credential of an AM agent
 
 Replace how an AM agent authenticates (PUT …/agents/{agentId}/{identity|jwks|spiffe}) with the JSON of -f: identity {idpId} links an AM identity provider ({} unlinks; AUTONOMOUS agents take none), jwks {enabled, jwksUri|jwks} switches the agent to private_key_jwt, spiffe {enabled, trustDomain, subject, subjectMatchMode} binds a SPIFFE id (the trust domain must be registered in the AM domain). jwks and spiffe need an explicit enabled: the server disables the credential when it is missing. Any other key exits 2, and so does a private JWK member (d, p, q, dp, dq, qi, k): a JWKS credential takes public keys only. When the agent already holds the credential (every field of the kind equal; an omitted subjectMatchMode counts as EXACT) nothing is sent (status unchanged), so a re-run is safe. Replacing a credential is dangerous: confirm with --confirm &lt;token&gt; from --dry-run. The command reads the agent back and exits 6 if the credential is not in place.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai identity am-agent set-credential <agentId>
@@ -216,7 +216,7 @@ Update an AM agent
 
 Change an AM agent's name or description (PATCH …/agents/{agentId}) with the fields of a JSON file. The AIM agent update applies only these two fields and silently drops any other, so a change to any other field (enabled, redirectUris, settings …) exits 2 before the PATCH; fields that keep the agent's current value are allowed (the output of 'get', edited) and are not sent; the file's id must be the agent's, and its createdAt and updatedAt are ignored. The PATCH is sent only when a field differs (a second identical run sends none); the agent is read back and the command exits 6 if a field differs. Secret fields, at any depth, exit 2: use 'set-credential'. A name or description change is a write. The declared maximum tier stays dangerous: re-enabling an agent or widening its access would be, if the update could carry those fields.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai identity am-agent update <agentId>
@@ -365,7 +365,7 @@ Create an agent identity provider
 
 Register an external agent identity provider by its issuer URL (POST {AIM}/catalog/agent-identity-providers {name, issuerUrl}): tokens from that issuer are then recognised as agent identities. The issuer URL must be https (http only for a loopback host). When a provider with this name and issuer URL exists nothing is sent (status exists, exit 0), so a re-run is safe; another provider with the name or the issuer URL exits 6 and sends nothing. The command reads the provider back and exits 6 if it differs.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai identity provider create
@@ -484,7 +484,7 @@ Update an agent identity provider
 
 Change an agent identity provider's name or issuer URL (PUT {AIM}/catalog/agent-identity-providers/{id} {name, issuerUrl}). The command merges the file into the current provider and sends the PUT only when something changes (a second identical run sends none), then reads it back and exits 6 if it differs. A rename is a write; a new issuer URL replaces the trust anchor of the provider's agents, so it is dangerous: confirm with --confirm &lt;token&gt; from --dry-run. The issuer URL must be https (http only for a loopback host). The PUT carries name and issuerUrl only: the server-owned fields of a get output (id, agentCount, createdAt, updatedAt) are ignored (an id of another provider exits 2), and any other key must keep the provider's current value, so a change to another field exits 2 and no PUT is sent. A field that reads back masked must be set in the file: a body holding the mask exits 2.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai identity provider update <id>
@@ -518,7 +518,7 @@ Create a trust domain
 
 Add a SPIFFE trust domain to an AM domain (POST …/trust-domains) from a JSON file {name, jwksUrl}; both are required and any other key exits 2. The JWKS URL becomes a trust anchor of the domain: it must be https (http only for a loopback host), without userinfo. A trust domain with this name and JWKS URL is reported as exists and nothing is sent, so a re-run is safe; the name with another JWKS URL exits 6 and sends nothing. The command reads the list back and exits 6 if the trust domain is not there. AIM 6.0.0 has no route to delete a trust domain: remove one in the AM console. So the create is dangerous: it needs --confirm &lt;token&gt; from --dry-run (or --yes on a terminal). The domain id alone selects the domain (AIM 6.0.0 does not check --am-env against it).
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai identity trust-domain create

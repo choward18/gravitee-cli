@@ -37,7 +37,7 @@ Create an LLM provider
 
 Create an LLM provider. With --model the models are declared and the server makes no outbound call; without it the server lists the service's models, which is also its connection test. A custom provider (a URL no catalogue service matches) may have no credential. Header values come only from --headers-file.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai provider create
@@ -211,7 +211,7 @@ Test a provider connection without saving anything (an outbound call)
 
 Run the provider connection test: the server calls the service's model listing with the credential and reports the models it found. Nothing is stored. --provider alone tests a stored provider as it is. The plan names the host the call goes to; it is dangerous (confirm token) when a stored credential (an auth profile) would be sent to a target other than the stored provider's.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai provider test
@@ -250,7 +250,7 @@ Update an LLM provider (stored header values are kept unless --headers-file repl
 
 Update an LLM provider: the stored provider is read, the flags are merged in and the full body is written back without a headers key, so stored header values are kept. A run that changes nothing makes no PUT. The plan is dangerous (confirm token, T4) when the credential is attached, replaced or detached (--auth-profile, --no-auth-profile, --headers-file, or the same in -f), or when the target URI changes while a credential is attached: the stored credential then goes to the new host, which the plan names.
 
-A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai provider update <id>

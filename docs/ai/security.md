@@ -54,9 +54,12 @@ needed.
   values, which other users of the machine can see in the process list.
 - A request body read with `-f` (a file or `-` for stdin) can name a secret instead of holding it: a string value of
   exactly `"@file:<path>"` is replaced by the content of that file, trailing newline removed, so an agent can write
-  `{"resolverParameter": "@file:jwt-secret.txt"}` without ever reading the secret. The path is relative to the
-  current directory or absolute; a symbolic link, a file that is not a regular file, a file over 64 KiB and a file
-  that is not valid UTF-8 are refused (exit `7`, naming the JSON pointer of the field, never the content). The value
+  `{"resolverParameter": "@file:jwt-secret.txt"}` without ever reading the secret. Because a body can come from
+  someone else (an export, a pull request), a reference only reads an owner-only file (`chmod 600`) below the
+  current directory, named by a relative path with no hidden or `..` segment, so it can never send a file such as
+  `~/.ssh/id_rsa` or a hidden `.env` to the server. A symbolic link (also in a parent directory that leads out of
+  the current one), a file that is not a regular file, a file over 64 KiB and a file that is not valid UTF-8 are
+  also refused (exit `7`, naming the JSON pointer of the field, never the content). The value
   is a secret wherever it sits: plans and dry-run bodies mask it (`********`), it is masked in everything gctl prints
   afterwards (a server that echoes it back included), and `--debug` never shows bodies. Every command that resolves
   `@file:` says so in its help. Manifests (`ai apply`, `ai diff`) do not resolve it: they use `valueFrom.file`, which

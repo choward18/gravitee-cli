@@ -52,10 +52,10 @@ const MaxBytes = 64 << 10
 // HelpSentence documents the feature in the help of every command that takes
 // a -f body; it is shared so the wording stays the same everywhere.
 const HelpSentence = `A string value "@file:<path>" in the body is replaced by that file's content ` +
-	`(a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).`
+	`(a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).`
 
 // ShortHelp is HelpSentence for the short (agent) help.
-const ShortHelp = `-f body: a value "@file:<path>" is read from that file (a secret, never printed).`
+const ShortHelp = `-f body: a value "@file:<path>" is read from that file (0600, below the current directory; a secret, never printed).`
 
 // resolved holds every value substituted in this process, so plans and
 // dry-run bodies can mask them whatever their length or field name.
@@ -205,6 +205,47 @@ func escape(s string) string {
 
 var errNotRegular = errors.New("not a regular file")
 
+// confinement is why a cleaned reference path may not be read, or "": it
+// must be relative, stay below the current directory (no '..', no symbolic
+// link in a parent directory that leads out of it) and name no hidden file
+// or directory.
+func confinement(clean string) string {
+	if filepath.IsAbs(clean) || filepath.VolumeName(clean) != "" {
+		return "is not a path relative to the current directory"
+	}
+
+	for _, seg := range strings.Split(filepath.ToSlash(clean), "/") {
+		if seg == ".." {
+			return "leaves the current directory"
+		}
+
+		if strings.HasPrefix(seg, ".") && seg != "." {
+			return "names a hidden file or directory"
+		}
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "cannot be checked against the current directory"
+	}
+
+	root, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		return "cannot be checked against the current directory"
+	}
+
+	dir, err := filepath.EvalSymlinks(filepath.Dir(filepath.Join(cwd, clean)))
+	if err != nil {
+		return "cannot be read"
+	}
+
+	if rel, err := filepath.Rel(root, dir); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "leaves the current directory"
+	}
+
+	return ""
+}
+
 func readRef(ptr, path string) (string, error) {
 	where := ptr
 	if where == "" {
@@ -213,7 +254,7 @@ func readRef(ptr, path string) (string, error) {
 
 	fail := func(why string) (string, error) {
 		return "", clierr.Invalid("the @file: reference at %s (%s) %s", clierr.Sanitize(where), clierr.Sanitize(path), why).
-			WithHint("point it at a regular UTF-8 file of at most 64 KiB, by a path relative to the current directory or absolute")
+			WithHint("point it at a regular UTF-8 file of at most 64 KiB under the current directory, readable by its owner only (chmod 600), by a relative path with no hidden or '..' segment")
 	}
 
 	if path == "" {
@@ -221,6 +262,14 @@ func readRef(ptr, path string) (string, error) {
 	}
 
 	clean := filepath.Clean(path)
+
+	// A body may come from someone else (an export, a pull request): a
+	// reference reads only an owner-only file below the current directory,
+	// so it can never send a file such as ~/.ssh/id_rsa or a hidden .env to
+	// the server.
+	if why := confinement(clean); why != "" {
+		return fail(why)
+	}
 
 	st, err := os.Lstat(clean)
 
@@ -233,6 +282,8 @@ func readRef(ptr, path string) (string, error) {
 		return fail("is not a regular file")
 	case st.Size() > MaxBytes:
 		return fail("is larger than 64 KiB")
+	case st.Mode().Perm()&0o077 != 0:
+		return fail("is readable by others than its owner (chmod 600 it)")
 	}
 
 	data, err := readRegular(clean, st)

@@ -35,7 +35,7 @@ func writeFile(t *testing.T, dir, name, content string) string {
 		t.Fatal(err)
 	}
 
-	return p
+	return name
 }
 
 func reset(t *testing.T) {
@@ -45,19 +45,24 @@ func reset(t *testing.T) {
 	t.Cleanup(func() { Reset(); redact.ResetKnown() })
 }
 
-// A reference is replaced in nested objects and arrays, relative to the
-// working directory or absolute, with the trailing newline removed; other
+// A reference is replaced in nested objects and arrays, by a path relative to
+// the working directory, with the trailing newline removed; other
 // strings, including ones that only contain the prefix, are kept.
 func TestResolveNestedObjectsAndArrays(t *testing.T) {
 	reset(t)
 
 	dir := t.TempDir()
-	abs := writeFile(t, dir, "secret.txt", secret+"\n")
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	nested := filepath.Join("sub", writeFile(t, sub, "secret.txt", secret+"\n"))
 	writeFile(t, dir, "rel.txt", "relative-value\r\n")
 	t.Chdir(dir)
 
 	doc := map[string]any{
-		"resolverParameter": "@file:" + abs,
+		"resolverParameter": "@file:" + nested,
 		"nested":            map[string]any{"list": []any{"keep", "@file:rel.txt", map[string]any{"deep": "@file:./rel.txt"}}},
 		"other":             "see @file:rel.txt",
 		"n":                 json.Number("1"),
@@ -92,6 +97,7 @@ func TestResolveJSON(t *testing.T) {
 
 	dir := t.TempDir()
 	p := writeFile(t, dir, "s.txt", secret)
+	t.Chdir(dir)
 
 	plain := []byte(`{"b": 1, "a": "file: not a ref"}`)
 	if got, err := ResolveJSON(plain); err != nil || string(got) != string(plain) {
@@ -118,21 +124,44 @@ func TestResolveRefusals(t *testing.T) {
 	big := writeFile(t, dir, "big.txt", strings.Repeat("a", MaxBytes+1)+secret)
 	bad := writeFile(t, dir, "bad.txt", secret+"\xff\xfe")
 	empty := writeFile(t, dir, "empty.txt", "\n")
+	hidden := writeFile(t, dir, ".env", secret)
+	open := writeFile(t, dir, "open.txt", secret)
 
-	link := filepath.Join(dir, "link.txt")
-	if err := os.Symlink(good, link); err != nil {
+	if err := os.Chmod(filepath.Join(dir, open), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
+	if err := os.Symlink(filepath.Join(dir, good), filepath.Join(dir, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	writeFile(t, outside, "secret.txt", secret)
+
+	if err := os.Symlink(outside, filepath.Join(dir, "out")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(dir)
+
 	cases := map[string]string{
-		"symlink":     link,
-		"directory":   dir,
-		"too large":   big,
-		"not UTF-8":   bad,
-		"missing":     filepath.Join(dir, "nope.txt"),
-		"empty":       empty,
-		"no path":     "",
-		"dir in path": filepath.Join(dir, "good.txt", "x"),
+		"symlink":           "link.txt",
+		"directory":         "d",
+		"too large":         big,
+		"not UTF-8":         bad,
+		"missing":           "nope.txt",
+		"empty":             empty,
+		"no path":           "",
+		"dir in path":       filepath.Join(good, "x"),
+		"absolute":          filepath.Join(outside, "secret.txt"),
+		"parent":            filepath.Join("..", filepath.Base(outside), "secret.txt"),
+		"hidden":            hidden,
+		"readable by group": open,
+		"linked parent":     filepath.Join("out", "secret.txt"),
 	}
 
 	for name, path := range cases {
@@ -169,6 +198,7 @@ func TestMaskValue(t *testing.T) {
 
 	dir := t.TempDir()
 	short := writeFile(t, dir, "short.txt", "ab1")
+	t.Chdir(dir)
 
 	if _, err := Resolve(map[string]any{"x": "@file:" + short}); err != nil {
 		t.Fatal(err)
