@@ -36,6 +36,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/gamma"
 	"gravitee.io/gctl/internal/printer"
 )
@@ -221,6 +222,10 @@ func ReadJSONObject(f *factory.Factory, path string) (map[string]any, error) {
 	var obj map[string]any
 	if err := dec.Decode(&obj); err != nil || obj == nil || dec.More() {
 		return nil, clierr.Usage("the input is not one JSON object")
+	}
+
+	if _, err := fileref.Resolve(obj); err != nil {
+		return nil, err
 	}
 
 	return obj, nil

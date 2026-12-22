@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/redact"
 )
 
@@ -134,6 +135,9 @@ func BodyDigest(body any) string {
 	if err != nil {
 		red = raw
 	}
+
+	// A value read from an @file: reference is a secret whatever its key.
+	red = fileref.MaskJSON(red)
 
 	sum := sha256.Sum256(red)
 

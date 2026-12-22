@@ -39,6 +39,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
 )
@@ -103,6 +104,11 @@ func ParseDocument(data []byte) (json.RawMessage, error) {
 		}
 	} else if err := yaml.Unmarshal(trimmed, &doc); err != nil {
 		return nil, clierr.Usage("the document is neither JSON nor YAML")
+	}
+
+	doc, err := fileref.Resolve(doc)
+	if err != nil {
+		return nil, err
 	}
 
 	out, err := json.Marshal(doc)

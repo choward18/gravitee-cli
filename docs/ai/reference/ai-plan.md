@@ -67,6 +67,8 @@ Create a plan on an AI proxy
 
 Create a plan on an LLM, MCP or A2A proxy, from flags or from a JSON body (-f). The plan starts in STAGING; publish it with 'gctl ai plan publish'. Re-running with the same name changes nothing (status "exists"). A keyless plan lets anyone call the API without credentials once published, so it is dangerous and needs --confirm. --selection-rule sets the EL condition that picks this plan when the API has several JWT or OAuth2 plans. Every key sent is read back: the AIM plan route drops some keys the plugin schema lists (a JWT plan's userClaim and useSystemProxy on 4.14), so gctl sets what it drops under the security configuration or the selection rule through management v2 and reports repairedVia and repaired; a key still missing is exit 6.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
+
 ```text
 gctl ai plan create
 ```
@@ -234,6 +236,8 @@ gctl ai plan reorder --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 2d07ee29-bb88-5b
 Update a plan of an AI proxy
 
 Update a plan from a JSON document (-f) holding only the fields to change (name, description, security, validation, characteristics, commentRequired, commentMessage, excludedGroups, tags, selectionRule). The current plan is read first and the document is merged over it; nothing is sent when nothing changes. Changing the security type or the security configuration, making the plan keyless, or changing validation from MANUAL to AUTO is dangerous and needs --confirm. Restrictions cannot be changed here (the server refuses them). --selection-rule sets the selection rule (alone or with -f). Every changed key is read back: what the AIM plan route drops under the security configuration or the selection rule (a JWT plan's userClaim and useSystemProxy on 4.14) is set through management v2, reported as repairedVia and repaired; a key still missing is exit 6.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; regular file, at most 64 KiB, UTF-8, no symlink).
 
 ```text
 gctl ai plan update <planId>

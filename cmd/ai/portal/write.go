@@ -31,6 +31,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 )
 
 // maxFormFileBytes caps a -f form file.
@@ -324,6 +325,10 @@ func readFormFile(f *factory.Factory, path string) (map[string]any, error) {
 	var raw any
 	if err = yaml.Unmarshal(data, &raw); err != nil {
 		return nil, clierr.Usage("the form file is not valid YAML or JSON")
+	}
+
+	if raw, err = fileref.Resolve(raw); err != nil {
+		return nil, err
 	}
 
 	enc, err := json.Marshal(raw)

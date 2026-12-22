@@ -34,6 +34,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/config"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
 )
@@ -387,7 +388,7 @@ func readJSONInput(path string, r io.Reader) (json.RawMessage, error) {
 		if !json.Valid(data) {
 			return nil, fmt.Errorf("failed to read '%s': invalid JSON", path)
 		}
-		return data, nil
+		return fileref.ResolveJSON(data)
 	}
 
 	if r == nil || isTerminal(r) {
@@ -404,7 +405,7 @@ func readJSONInput(path string, r io.Reader) (json.RawMessage, error) {
 	if !json.Valid(data) {
 		return nil, fmt.Errorf("stdin: invalid JSON")
 	}
-	return data, nil
+	return fileref.ResolveJSON(data)
 }
 
 func ReadPatchFile(path string, r io.Reader) (map[string]any, error) {

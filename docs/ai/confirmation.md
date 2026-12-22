@@ -102,7 +102,8 @@ control:
 - **Not bound to secret values.** The plan hashes the redacted before-state and the redacted request body, so a
   token never depends on a secret. Two runs that differ only in a secret value share a token: the token from a dry
   run of `credential rotate` with one secret also confirms the run with another secret, and the same holds for
-  `platform am set --token-stdin`. Everything else that decides where a credential goes (the target object, the
+  `platform am set --token-stdin`. A value a `-f` body reads from an `@file:` reference counts as a secret here,
+  whatever its key: it is masked before the body is hashed. Everything else that decides where a credential goes (the target object, the
   endpoint host, the auth type, the value key names) is bound.
 - **Not single-use.** Within its 10 minutes the same token confirms the same plan again. For a plan without a
   before-state (a create) a replay runs it again.

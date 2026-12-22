@@ -78,6 +78,7 @@ func newRootCmd(version string) (*cobra.Command, *factory.Factory) {
 	cmd.AddCommand(deploycmd.NewDeployCmd(f))
 	cmd.AddCommand(newCommandsCmd(f, func() *cobra.Command { return NewRootCmdRO(version) }))
 	addInterceptDryRun(cmd)
+	documentFileRefs(cmd)
 	installAgentHelp(cmd)
 
 	return cmd, f
@@ -125,6 +126,7 @@ func newRootCmdRO(version string) (*cobra.Command, *factory.Factory) {
 	cmd.AddCommand(aigroup.NewAICmdRO(f))
 	cmd.AddCommand(deploycmd.NewDeployCmdRO(f))
 	cmd.AddCommand(newCommandsCmd(f, nil))
+	documentFileRefs(cmd)
 	installAgentHelp(cmd)
 
 	return cmd, f
