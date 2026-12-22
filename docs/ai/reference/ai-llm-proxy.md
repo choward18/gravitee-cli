@@ -40,7 +40,7 @@ limitations under the License.
 
 Create an LLM proxy
 
-Create an LLM proxy (universal type) with one inline provider and one plan, or from a full -f body (the console's CreateLlmProxyRequest: providers may be inline or catalog-backed). Inline providers are checked against the connector schema (GET …/_schema); the context path and the name are verified free (_verify/paths, _verify/entity-id) right before the create. The flags create a provider without authentication: give credentials with -f, never as a flag. The AIM create drops some keys of a JWT plan (extractClaims, propagateAuthHeader and userClaim on 4.14): gctl sets them through management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. A KEY_LESS plan (--plan keyless, or in -f) lets anyone call the proxy, so the plan is dangerous then (confirm token).
+Create an LLM proxy (universal type) with one inline provider and one plan, or from a full -f body (the console's CreateLlmProxyRequest: providers may be inline or catalog-backed). Inline providers are checked against the connector schema (GET …/_schema); the context path and the name are verified free (_verify/paths, _verify/entity-id) right before the create. The flags create a provider without authentication: give credentials with -f, never as a flag. The AIM create drops some keys of a JWT plan (extractClaims, propagateAuthHeader and userClaim on 4.14): gctl sets them through management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. A KEY_LESS plan (--plan keyless, or in -f) lets anyone call the proxy, so the plan is dangerous then (confirm token). --subscribe &lt;application name or id&gt; then subscribes that application to the new plan (an application name no active application has is created first, as 'gctl ai application create' does) and reports applicationId and subscriptionId; a keyless plan takes no subscription. On a JWT or OAuth2 plan the application is identified by its client_id: --client-id sets the client_id of the application --subscribe creates (an existing application must already have it). On an API key plan, --key-file &lt;path&gt; writes the subscription's API key to a new 0600 file (never printed; an existing path or a symbolic link is refused before anything is sent), as 'gctl ai subscription key reveal' does: revealing a key is dangerous, so --key-file makes the plan dangerous.
 
 ```text
 gctl ai llm-proxy create
@@ -54,6 +54,7 @@ gctl ai llm-proxy create
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--client-id` | string |  | With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates |
 | `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
 | `--context-path` | string |  | Context path (default /&lt;name&gt;; no trailing slash) |
 | `--deploy` | bool |  | Start and deploy the proxy right after creating it |
@@ -61,10 +62,12 @@ gctl ai llm-proxy create
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
 | `-f`, `--file` | string |  | CreateLlmProxyRequest body (JSON or YAML; - for stdin) |
 | `--format` | string | `OPEN_AI_COMPATIBLE` | Inline provider: request format (one of: OPEN_AI_COMPATIBLE, OPEN_AI, ANTHROPIC, GEMINI, BEDROCK, VERTEX_AI) |
+| `--key-file` | string |  | With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous) **Escalates the run to dangerous.** |
 | `--model` | stringArray |  | Inline provider: model name (repeatable, at least one) |
 | `--name` | string |  | Proxy name |
 | `--plan` | string | `api-key` | Security of the plan created with the proxy (one of: api-key, keyless) |
 | `--provider-name` | string |  | Inline provider: name (default &lt;name&gt;-provider) |
+| `--subscribe` | string |  | After the create, subscribe this application (name or id; an unknown name is created) to the new plan |
 | `--target` | string |  | Inline provider: base URL of the LLM service |
 | `--version` | string | `1.0` | API version |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
@@ -74,6 +77,7 @@ gctl ai llm-proxy create
 ```bash
 gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini
 gctl ai llm-proxy create -f proxy.json --dry-run -o json
+gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini --deploy --subscribe team-assistant --key-file ./team-llm-key.txt --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT

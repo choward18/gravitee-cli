@@ -100,34 +100,84 @@ func runCreate(f *factory.Factory, cmd *cobra.Command, name, description string,
 		return w.Run(nil)
 	}
 
-	body := map[string]any{"name": name, "description": description}
-	w.Items = []aicmd.PlanItem{{
-		Action: "create", Method: http.MethodPost, Path: "{V1}/applications", Kind: "Application",
-		Name: name, Description: "create the application " + name, BodyDigest: aicmd.BodyDigest(body),
-	}}
+	body := Body(name, description, "")
+	w.Items = []aicmd.PlanItem{CreateItem(body)}
 
 	return w.Run(func() (aicmd.Action, error) {
-		raw, err := json.Marshal(body)
+		created, err := Create(f, body)
 		if err != nil {
 			return aicmd.Action{}, err
-		}
-
-		out, err := f.APIM().CreateApplication(raw)
-		if err != nil {
-			return aicmd.Action{}, err
-		}
-
-		var created map[string]any
-		if err := json.Unmarshal(out, &created); err != nil {
-			return aicmd.Action{}, clierr.Invalid("the created application is not a JSON object")
-		}
-
-		if got := aiop.Str(created, "name"); got != name {
-			return aicmd.Action{}, aiop.Mismatch("the application name", name, got)
 		}
 
 		return aicmd.Action{ID: aiop.Str(created, "id"), Status: "created", Fields: appFields(created)}, nil
 	})
+}
+
+// Body is the create body of a simple application. A clientID sets
+// settings.app.client_id: the client_id a JWT or OAuth2 plan identifies
+// the calling application by (empty: none).
+func Body(name, description, clientID string) map[string]any {
+	body := map[string]any{"name": name, "description": description}
+	if clientID != "" {
+		body["settings"] = map[string]any{"app": map[string]any{"client_id": clientID}}
+	}
+
+	return body
+}
+
+// CreateItem is the plan item of the create of body (see Body).
+func CreateItem(body map[string]any) aicmd.PlanItem {
+	name := aiop.Str(body, "name")
+
+	return aicmd.PlanItem{
+		Action: "create", Method: http.MethodPost, Path: "{V1}/applications", Kind: "Application",
+		Name: name, Description: "create the application " + name, BodyDigest: aicmd.BodyDigest(body),
+	}
+}
+
+// Create sends the create of body (see Body) and returns the created
+// application; its name, and the client_id when body sets one, must read
+// back (exit 6 otherwise).
+func Create(f *factory.Factory, body map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := f.APIM().CreateApplication(raw)
+	if err != nil {
+		return nil, err
+	}
+
+	var created map[string]any
+	if err := json.Unmarshal(out, &created); err != nil {
+		return nil, clierr.Invalid("the created application is not a JSON object")
+	}
+
+	name := aiop.Str(body, "name")
+	if got := aiop.Str(created, "name"); got != name {
+		return nil, aiop.Mismatch("the application name", name, got)
+	}
+
+	if want := ClientID(body); want != "" && ClientID(created) != want {
+		return nil, aiop.Mismatch("the application client_id", want, ClientID(created))
+	}
+
+	return created, nil
+}
+
+// ClientID is settings.app.client_id of an application ("" when unset).
+func ClientID(app map[string]any) string {
+	settings, _ := app["settings"].(map[string]any)
+	simple, _ := settings["app"].(map[string]any)
+
+	return aiop.Str(simple, "client_id")
+}
+
+// FindByName returns the active application with exactly this name, nil
+// when there is none (see findByName).
+func FindByName(f *factory.Factory, name string) (map[string]any, error) {
+	return findByName(f, name)
 }
 
 // findByName returns the active application with exactly this name, nil
