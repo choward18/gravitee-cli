@@ -1,0 +1,7 @@
+# Routes used by the studio area. Pinned by the probe in
+# routes_mcp_test.go.
+POST /gamma/organizations/{org}/environments/{env}/modules/aim/mcp-studios
+PUT /gamma/organizations/{org}/environments/{env}/modules/aim/mcp-studios/{id}/specification
+PUT /gamma/organizations/{org}/environments/{env}/modules/aim/mcp-studios/{id}/fga
+GET /gamma/organizations/{org}/environments/{env}/modules/aim/mcp-studios/{id}/unavailable-items
+PUT /management/v2/organizations/{org}/environments/{env}/apis/{id}

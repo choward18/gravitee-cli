@@ -20,14 +20,19 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
 	"gravitee.io/gctl/internal/am"
+	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdutil"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
+	"gravitee.io/gctl/internal/redact"
+	"gravitee.io/gctl/internal/secretout"
 )
 
 type applyOptions struct {
@@ -57,15 +62,19 @@ settings, so apply leaves them as they are.
 Apply only sets the fields in the file. A field that the target holds and the
 file leaves out keeps its value.
 
-AM masks secrets as ********. Apply keeps the stored secret when it updates a
-resource. To create a resource, the file must hold the real value. A real secret
-in the file is sent on each run, because AM never returns the stored one.
+AM masks some secrets as ********, and gctl masks every secret it prints (an
+export to stdout, unless --show-secrets). Apply keeps a secret that AM masked
+when it updates a resource. It refuses (exit 2, before any change) an update that
+would send a value gctl masked, because AM returns that value in clear and would
+store the mask: export with -f <file>, which keeps the values. To create a
+resource, the file must hold the real value. A real secret in the file is sent on
+each run, because AM never returns the stored one.
 
 Apply prints the client secret of each application it creates, because AM
 shows it only once.`,
 		Example: `  gctl am domain apply -f fixture.yaml
   gctl am domain apply -f fixture.yaml --dry-run
-  gctl am domain export my-domain-id | gctl am domain apply -f - --name my-domain-copy`,
+  gctl am domain export my-domain-id -f fixture.json && gctl am domain apply -f fixture.json --name my-domain-copy`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			if err := cmdutil.RequireContext(f); err != nil {
@@ -149,6 +158,10 @@ func (o *applyOptions) readDocument() (*domainDocument, error) {
 	normalized, err := json.Marshal(generic)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse %s: %w", o.file, err)
+	}
+
+	if normalized, err = fileref.ResolveJSON(normalized); err != nil {
+		return nil, err
 	}
 
 	var doc domainDocument
@@ -252,6 +265,10 @@ func (a *applier) applyDomain(desired map[string]any, nameOverride string) error
 		return nil
 	}
 
+	if err := refuseMasked("domain "+name, body, current); err != nil {
+		return err
+	}
+
 	if !a.dryRun {
 		if err := a.patchDomain(name, body); err != nil {
 			return err
@@ -284,6 +301,10 @@ func (a *applier) findDomain(name string) (map[string]any, error) {
 }
 
 func (a *applier) createDomain(name, dataPlaneID string, body map[string]any) error {
+	if path := maskedPath(body, ""); path != "" {
+		return fmt.Errorf("domain %s: cannot create it, because %s holds a masked secret (********); put the real value in the file", name, path)
+	}
+
 	if a.dryRun {
 		a.record("create", "domain", name)
 		return nil
@@ -416,6 +437,10 @@ func (a *applier) sync(k resourceKind, item map[string]any, targetID, name strin
 	body := k.updateBody(item, targetID)
 	if matches(body, currentFull) {
 		return false, nil
+	}
+
+	if err := refuseMasked(k.label+" "+name, body, currentFull); err != nil {
+		return false, err
 	}
 
 	if !a.dryRun {
@@ -610,11 +635,31 @@ func (a *applier) applyApplications(items []map[string]any) error {
 			return a.svc.PatchApplication(a.domainID, id, body)
 		},
 		onCreate: func(name string, created map[string]any) {
-			if secret, _ := nestedMap(created, "settings", "oauth")["clientSecret"].(string); secret != "" {
-				a.notes = append(a.notes, fmt.Sprintf("Client secret of application %s (store it now, it will not be shown again): %s", name, secret))
-			}
+			a.saveClientSecret(name, created)
 		},
 	}, items)
+}
+
+// saveClientSecret writes the client secret AM returns once for a new
+// application to a new 0600 file under ~/.gctl/secrets and notes the path:
+// it is never printed. A secret that cannot be saved is noted with
+// the way to rotate it.
+func (a *applier) saveClientSecret(name string, created map[string]any) {
+	_, found := secretout.MaskValue(created, "settings.oauth.clientSecret", "secrets[].secret")
+	if len(found) == 0 {
+		return
+	}
+
+	var note strings.Builder
+
+	if _, err := secretout.Deliver(&note, found, secretout.Delivery{What: "the client secret of application " + name, ID: name, Once: true}); err != nil {
+		a.notes = append(a.notes, fmt.Sprintf("Warning: the client secret of application %s was not saved (%s); rotate it with "+
+			"'gctl am app secret renew'.", name, clierr.Classify(err).Message))
+
+		return
+	}
+
+	a.notes = append(a.notes, strings.TrimSpace(note.String()))
 }
 
 func applicationCreateBody(item map[string]any) map[string]any {
@@ -835,14 +880,76 @@ func maskedPath(v any, path string) string {
 			}
 		}
 	case string:
-		if t == maskedValue {
-			return path
-		}
 		var nested map[string]any
 		if strings.HasPrefix(t, "{") && json.Unmarshal([]byte(t), &nested) == nil {
 			return maskedPath(nested, path)
 		}
+		if redact.ContainsMask(t) {
+			return path
+		}
 	}
 
 	return ""
+}
+
+// refuseMasked refuses (exit 2) an update whose body holds a masked value
+// (whole or partial) that the current object does not hold at the same path.
+// AM puts back a secret it masked itself when the same mask comes back, but
+// a value that only gctl masked in its printed output is one AM returns in
+// clear: sent back, the mask would be stored as the secret.
+func refuseMasked(what string, body, current any) error {
+	var paths []string
+
+	unrestorableMasked(body, current, "", &paths)
+	if len(paths) == 0 {
+		return nil
+	}
+
+	sort.Strings(paths)
+
+	shown := paths
+	if len(shown) > 5 {
+		shown = shown[:5]
+	}
+
+	return clierr.Usage("%s: cannot update it, because %d field(s) hold a value gctl masked (%s) where AM holds another "+
+		"value; nothing was sent", clierr.Sanitize(what), len(paths), clierr.Sanitize(strings.Join(shown, ", "))).
+		WithHint("an export printed to stdout is redacted: export with 'gctl am domain export <id> -f <file>' to keep " +
+			"the values, or put the real values in the file")
+}
+
+// unrestorableMasked appends to out each path where desired holds a masked
+// value and current holds a different one. A string holding a JSON object
+// (an AM plugin configuration) is compared field by field.
+func unrestorableMasked(desired, current any, path string, out *[]string) {
+	switch d := desired.(type) {
+	case map[string]any:
+		c, _ := current.(map[string]any)
+		for key, value := range d {
+			unrestorableMasked(value, c[key], strings.TrimPrefix(path+"."+key, "."), out)
+		}
+	case []any:
+		c, _ := current.([]any)
+		for i, value := range d {
+			var cur any
+			if i < len(c) {
+				cur = c[i]
+			}
+			unrestorableMasked(value, cur, fmt.Sprintf("%s[%d]", path, i), out)
+		}
+	case string:
+		var nested map[string]any
+		if strings.HasPrefix(d, "{") && json.Unmarshal([]byte(d), &nested) == nil {
+			var cur map[string]any
+			if c, ok := current.(string); ok {
+				_ = json.Unmarshal([]byte(c), &cur)
+			}
+			unrestorableMasked(nested, cur, path, out)
+
+			return
+		}
+		if redact.ContainsMask(d) && d != current {
+			*out = append(*out, path)
+		}
+	}
 }

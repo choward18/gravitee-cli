@@ -69,11 +69,18 @@ func newAMBaseCmd(f *factory.Factory) *cobra.Command {
 		Use:   "am",
 		Short: "Gravitee Access Management",
 		Long:  "Manage Gravitee AM resources: domains, applications, users, identity providers, and more.",
-		PersistentPreRunE: func(_ *cobra.Command, _ []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if err := cmdutil.SetupConfig(f); err != nil {
 				return err
 			}
-			return cmdutil.ResolveProductContext(f, "am")
+
+			if err := cmdutil.ResolveProductContext(f, "am"); err != nil {
+				return err
+			}
+
+			cmdutil.InstallDryRun(f, cmd)
+
+			return nil
 		},
 	}
 
@@ -134,6 +141,8 @@ func NewAMCmdRO(f *factory.Factory) *cobra.Command {
 	cmd.AddCommand(newStatusCmd(f))
 	cmd.AddCommand(newWhoamiCmd(f))
 
+	addDomainFlags(f, cmd)
+
 	return cmd
 }
 
@@ -187,5 +196,45 @@ func NewAMCmd(f *factory.Factory) *cobra.Command {
 	cmd.AddCommand(newDoctorCmd(f))
 	cmd.AddCommand(shellcmd.NewShellCmd(f, cmd))
 
+	addDomainFlags(f, cmd)
+
 	return cmd
+}
+
+// orgScoped are the am groups and leaves that never read a security domain
+// (organization, the domains themselves, login state, the organization
+// users' management tokens of 'am token'): they get no --domain.
+var orgScoped = map[string]bool{
+	"org": true, "domain": true, "auth": true, "set": true, "logout": true, "whoami": true, "health": true,
+	"data-plane": true, "diff": true, "token": true,
+}
+
+// addDomainFlags gives every domain-scoped am leaf that has no --domain of
+// its own a --domain flag: it overrides the context's domain (set
+// with 'gctl am set domain') for that one run, so no command needs that
+// stateful step first.
+func addDomainFlags(f *factory.Factory, am *cobra.Command) {
+	for _, c := range am.Commands() {
+		if orgScoped[c.Name()] {
+			continue
+		}
+
+		addDomainFlag(f, c)
+	}
+}
+
+func addDomainFlag(f *factory.Factory, c *cobra.Command) {
+	if c.Flags().Lookup("domain") != nil || c.PersistentFlags().Lookup("domain") != nil {
+		return
+	}
+
+	if c.HasSubCommands() {
+		for _, s := range c.Commands() {
+			addDomainFlag(f, s)
+		}
+
+		return
+	}
+
+	c.Flags().StringVar(&f.Overrides.Domain, "domain", "", "Security domain ID (overrides the context's domain for this run)")
 }

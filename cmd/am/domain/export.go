@@ -16,7 +16,9 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +29,7 @@ import (
 	"gravitee.io/gctl/internal/am"
 	"gravitee.io/gctl/internal/cmdutil"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/printer"
 )
 
 const pageSize = 100
@@ -64,14 +67,20 @@ application's certificate to the default certificate of the target domain.
 
 Groups and flows are not exported.
 
-AM masks secrets as ******** in its responses, so the export holds the masked
-value. 'domain apply' keeps the stored secret when it updates a resource, but it
-needs the real value to create one: replace the masked values before you apply
-the file to another domain or stack.
+AM masks some secrets as ******** in its responses, so the export holds the
+masked value. gctl also redacts what it prints: an export to stdout masks every
+secret-shaped value (unless --show-secrets), while an export written with
+-f <file> keeps the values AM returned (gctl-ro redacts the file too).
+'domain apply' keeps a secret that AM masked when it updates a resource and
+refuses to send one that only gctl masked; it needs the real value to create a
+resource: replace the masked values before you apply the file to another domain
+or stack.
 
 The output is JSON, or YAML when the --file name ends in .yaml or .yml.`,
 		Example: `  gctl am domain export my-domain-id -f fixture.yaml
-  gctl am domain export my-domain-id > fixture.json`,
+  gctl am domain export my-domain-id -f fixture.json
+  # stdout is redacted by gctl: for reading, not for 'domain apply'
+  gctl am domain export my-domain-id`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if err := cmdutil.RequireContext(f); err != nil {
@@ -255,14 +264,21 @@ func isYAMLFile(path string) bool {
 }
 
 func writeDocument(f *factory.Factory, doc *domainDocument, file string) error {
+	var data any = doc
+	if f.ReadOnly {
+		// gctl-ro: the file is output too, so it gets the same redaction as
+		// stdout.
+		data, _ = printer.RedactForRO(doc)
+	}
+
 	var (
 		out []byte
 		err error
 	)
 	if isYAMLFile(file) {
-		out, err = yaml.Marshal(doc)
+		out, err = yaml.Marshal(data)
 	} else {
-		out, err = json.MarshalIndent(doc, "", "  ")
+		out, err = json.MarshalIndent(data, "", "  ")
 		out = append(out, '\n')
 	}
 	if err != nil {
@@ -274,11 +290,37 @@ func writeDocument(f *factory.Factory, doc *domainDocument, file string) error {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Clean(file), out, 0o600); err != nil {
+	if err := writeExportFile(filepath.Clean(file), out, f.ReadOnly); err != nil {
 		return err
 	}
 
 	fmt.Fprintf(f.IOStreams.Err, "Exported domain to %s.\n", file)
 
 	return nil
+}
+
+// writeExportFile writes the export with mode 0600. gctl-ro never replaces an
+// existing file (O_EXCL): a read-only binary must not clobber local files.
+// gctl keeps overwriting, as before.
+func writeExportFile(path string, out []byte, readOnly bool) error {
+	if !readOnly {
+		return os.WriteFile(path, out, 0o600)
+	}
+
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s already exists: gctl-ro does not overwrite files; choose a new file name", path)
+		}
+
+		return err
+	}
+
+	if _, err := file.Write(out); err != nil {
+		_ = file.Close()
+
+		return err
+	}
+
+	return file.Close()
 }
