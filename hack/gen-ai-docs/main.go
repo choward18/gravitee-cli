@@ -637,7 +637,8 @@ func text(s string) string {
 		lines[i] = strings.TrimRight(line, " ")
 	}
 
-	return strings.Join(lines, "  \n")
+	// A blank line stays a paragraph break, without a hard break around it.
+	return strings.ReplaceAll(strings.Join(lines, "  \n"), "  \n  \n", "\n\n")
 }
 
 // cell makes text safe in a table cell.

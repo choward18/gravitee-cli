@@ -181,6 +181,8 @@ Register an agent in the catalog
 
 Register an agent from a full AgentRequest document (-f), or from flags: --source plus a name, or an A2A card (--card-file). The read-back reports the stored agent. A card can be attached only to an agent of the manual source (origin AGENT_CARD or CUSTOM).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai agent create
 ```
@@ -318,6 +320,8 @@ gctl ai agent identity am-clients <id> -o id
 Create an Access Management client for an agent and bind it
 
 Create an OAuth client for the agent in the default domain of the organization's Access Management connection (named after the agent) and the agent's gateway application carrying its client id. Access Management returns the client secret ONCE: it is written to --secret-file (a new file, mode 0600; an existing regular file only with --force, a symbolic link never) and never printed; stdout carries {path, bytes}. An agent that already has an identity exits 6 and nothing is sent. 'agent identity unlink' deletes the client again and archives the application (this cannot be undone). The confirm token binds --secret-file and --force: give the dry run the same ones as the confirmed run.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai agent identity create-am <id>
@@ -753,6 +757,8 @@ gctl ai agent unpublish <id> --confirm <token>
 Update an agent from a merge-patch document
 
 Merge the -f document (RFC 7386 JSON merge patch) into the agent's current request fields and send the result: the server replaces every editable field, so gctl sends back what the patch leaves alone. A patch that changes nothing sends nothing; a retired agent exits 6 and nothing is sent. Updatable fields: [sourceId entityId definition metadata applicationId state ownerId riskClassification origin sponsorId].
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai agent update <id>

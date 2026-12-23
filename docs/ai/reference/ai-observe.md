@@ -31,7 +31,7 @@ limitations under the License.
 | [`gctl ai observe dashboard list`](#gctl-ai-observe-dashboard-list) | read | List dashboards |
 | [`gctl ai observe dashboard update`](#gctl-ai-observe-dashboard-update) | write | Update a dashboard |
 | [`gctl ai observe decision`](#gctl-ai-observe-decision) | read | Show one authorization decision |
-| [`gctl ai observe decisions`](#gctl-ai-observe-decisions) | read | Search the authorization decisions of an API |
+| [`gctl ai observe decisions`](#gctl-ai-observe-decisions) | read | Search the authorization or guardrail decisions of an API |
 | [`gctl ai observe filter list`](#gctl-ai-observe-filter-list) | read | List observability filters |
 | [`gctl ai observe filter resolve`](#gctl-ai-observe-filter-resolve) | read | Resolve observability filter values |
 | [`gctl ai observe filter values`](#gctl-ai-observe-filter-values) | read | List the values of an observability filter |
@@ -81,11 +81,13 @@ gctl ai observe analytics definition --api-type MCP -o json
 
 Run an analytics query
 
-Run a measures, facets or time-series analytics query (a read). Give the whole query with -f, or build it with --metric, --by, --interval, --api and --filter; the window flags fill timeRange. The table has one row per metric of a measures query, and one row per metric and bucket of a facets or time-series query (nested buckets read 'outer / inner'); -o json keeps the bucket keys.  
-  
-Each metric supports only some measures: 'observe analytics definition' lists them. When the server refuses a measure (exit 7), the hint names the measures the metric supports.  
-  
+Run a measures, facets or time-series analytics query (a read). Give the whole query with -f, or build it with --metric, --by, --interval, --api and --filter; the window flags fill timeRange. The table has one row per metric of a measures query, and one row per metric and bucket of a facets or time-series query (nested buckets read 'outer / inner'); -o json keeps the bucket keys.
+
+Each metric supports only some measures: 'observe analytics definition' lists them. When the server refuses a measure (exit 7), the hint names the measures the metric supports.
+
 Gateway latency and backend time are separate metrics: HTTP_GATEWAY_LATENCY is the time the gateway adds, HTTP_ENDPOINT_RESPONSE_TIME the time the backend takes as the gateway sees it, and HTTP_GATEWAY_RESPONSE_TIME their total. They are in whole milliseconds (1 ms resolution, so a fast hop reads 0 or 1) and offer AVG, MIN, MAX, P90, P95 and P99, but no P50. The gateway overhead of a load test is HTTP_GATEWAY_LATENCY over the test window (last example), not a client-side difference from a direct-call baseline, which mixes in network and client noise. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe analytics query
@@ -153,6 +155,8 @@ gctl ai observe capabilities -o json
 Create a dashboard
 
 Create a dashboard from a JSON or YAML file ({title, description?, filters, timeRange, widgets}). The client chooses the id: the file's id, else a UUID derived from the file (stable across runs). The module defaults to --module. When the id already exists with every field of the file (title, description, filters, timeRange, widgets, module), nothing is sent (status exists); with another value, exit 6 (use 'dashboard update'). A key the server does not store is refused (exit 2); id, version, createdAt and updatedAt of a 'dashboard get' output are accepted and not sent.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe dashboard create
@@ -272,6 +276,8 @@ Update a dashboard
 
 Update a dashboard: the file's fields (title, description, filters, timeRange, widgets) replace the current ones (GET, merge, PUT). The PUT carries the version read (If-Match), so a dashboard changed in between is a conflict (exit 6) instead of being overwritten. The module cannot change. Nothing is sent when the merge changes nothing.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai observe dashboard update <id>
 ```
@@ -328,9 +334,9 @@ gctl ai observe decision <eventId> --api <apiId> -o json
 
 ## gctl ai observe decisions
 
-Search the authorization decisions of an API
+Search the authorization or guardrail decisions of an API
 
-Search the GAPL authorization decision records (RECORD_TYPE=AUTHZ_DECISION) in a time window. FORBID is an explicit deny, NOT_APPLICABLE the default deny (no policy matched); both refuse the call. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
+Search the decision records in a time window. --kind authz (the default) reads the GAPL authorization decisions (RECORD_TYPE=AUTHZ_DECISION): FORBID is an explicit deny, NOT_APPLICABLE the default deny (no policy matched); both refuse the call. --kind guardrail reads the guardrail decisions (RECORD_TYPE=GUARDRAIL_DECISION) of an LLM proxy; --subject and --outcome are authz-only. The same records are in 'gctl ai observe logs --filter RECORD_TYPE=&lt;type&gt;'. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
 
 ```text
 gctl ai observe decisions
@@ -348,11 +354,12 @@ gctl ai observe decisions
 | `--api` | stringSlice |  | Only these API ids (repeatable, or comma-separated) |
 | `--filter` | stringArray |  | Filter NAME=VALUE, NAME=V1,V2 (any of), NAME&gt;=N or NAME&lt;=N; repeatable (see 'observe filter list') |
 | `--from` | string |  | Window start: RFC3339 or epoch milliseconds (overrides --since) |
-| `--outcome` | stringSlice |  | Only these outcomes: PERMIT, FORBID, NOT_APPLICABLE (one of: PERMIT, FORBID, NOT_APPLICABLE) |
+| `--kind` | string | `authz` | Decision records: authz or guardrail (one of: authz, guardrail) |
+| `--outcome` | stringSlice |  | Only these outcomes: PERMIT, FORBID, NOT_APPLICABLE (--kind authz) (one of: PERMIT, FORBID, NOT_APPLICABLE) |
 | `--page` | int | `1` | Page number (1-based) |
 | `--per-page` | int | `10` | Items per page |
 | `--since` | string | `24h` | Window ending now: a duration such as 30m, 24h or 7d |
-| `--subject` | stringSlice |  | Only these subject ids (repeatable) |
+| `--subject` | stringSlice |  | Only these subject ids (repeatable; --kind authz) |
 | `--to` | string |  | Window end: RFC3339 or epoch milliseconds (default now) |
 
 **Examples**
@@ -360,6 +367,7 @@ gctl ai observe decisions
 ```bash
 gctl ai observe decisions --api <apiId> --since 24h --outcome FORBID,NOT_APPLICABLE
 gctl ai observe decisions --api <apiId> --subject <subjectId> -o json
+gctl ai observe decisions --kind guardrail --api <apiId> --since 1h -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `8` UNSUPPORTED, `9` TRANSIENT
@@ -397,6 +405,8 @@ gctl ai observe filter list -o json
 Resolve observability filter values
 
 Resolve filter value ids (API, APPLICATION, PLAN …) to display labels (a read). The body is {"entries":[{"filterName":"API","ids":["&lt;apiId&gt;"]}]}. The table has one row per id sent (LABEL - when the server has no label for it); JSON and YAML are the server's answer. The server leaves out an unknown id or filter name: a warning on stderr counts them. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe filter resolve
@@ -516,7 +526,7 @@ gctl ai observe log messages <requestId> --api <apiId> -o json
 
 Search the request logs of an API
 
-Search the runtime request logs (POST observability/logs/search, a read) in a time window, newest first. Narrow with --api, --status and --filter; headers and payloads are never in the list. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
+Search the runtime request logs (POST observability/logs/search, a read) in a time window, newest first. Narrow with --api, --status and --filter; headers and payloads are never in the list. The decision records are logs too: --filter RECORD_TYPE=AUTHZ_DECISION or RECORD_TYPE=GUARDRAIL_DECISION ('gctl ai observe decisions --kind authz|guardrail' reads them with their own columns). Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
 
 ```text
 gctl ai observe logs
@@ -545,6 +555,7 @@ gctl ai observe logs
 ```bash
 gctl ai observe logs --api <apiId> --since 1h
 gctl ai observe logs --api <apiId> --status 403 --from 2026-12-01T00:00:00Z --to 2026-12-02T00:00:00Z -o json
+gctl ai observe logs --api <apiId> --since 1h --filter RECORD_TYPE=GUARDRAIL_DECISION -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `8` UNSUPPORTED, `9` TRANSIENT
@@ -554,6 +565,8 @@ gctl ai observe logs --api <apiId> --status 403 --from 2026-12-01T00:00:00Z --to
 Declare a custom metric
 
 Declare a custom or additional metric from a file ({name, label?, exposed?, unit?}). The name starts with custom. or additional-metrics.&lt;type&gt;_ (the server derives the raw key and value type from it; a unit only applies to an additional metric; &lt;type&gt; is long, int, double, bool, keyword, string or json). Fields left out take the server's defaults (no label, exposed true, no unit). When the name is already declared with the same values, defaults included, nothing is sent (status exists); with other values, exit 6 naming the fields (use metric update).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai observe metric declare
@@ -669,6 +682,8 @@ Update a custom metric
 
 Update a metric definition: the file's label, exposed and unit replace the current ones (GET, merge, PUT; the PUT carries the merged state, since the server clears a label or unit left out). A blank or null label and an empty or null unit clear the field. Nothing is sent when the merge changes nothing. Only declared custom.* and additional-metrics.* names have a definition; a unit only applies to an additional metric (both refused before any call).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai observe metric update <name>
 ```
@@ -698,7 +713,7 @@ gctl ai observe metric update custom.actor -f patch.json --dry-run
 
 Show the token usage of an LLM API
 
-Show the tokens sent and received and their cost for LLM proxies in a time window, from the management v2 analytics (never the AIM /stats route, which under-counts). --by model or provider adds a breakdown. Each --api is read first: an unknown id is exit 5 and another API type exit 2 (the analytics would answer 0 for both). Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
+Show the tokens sent and received and their cost for LLM proxies in a time window, from the management v2 analytics (never the AIM /stats route, which under-counts). --by model, provider, application (the consumer: an agent or a team is usually one application), plan or api adds a breakdown. Each --api is read first: an unknown id is exit 5 and another API type exit 2 (the analytics would answer 0 for both). For another dimension (an MCP tool, a custom metric such as an agent or team header recorded with policy-assign-metrics), run 'gctl ai observe analytics definition --api-type LLM' for the facet names, then 'gctl ai observe analytics query --type facets --metric LLM_PROMPT_TOTAL_TOKEN:SUM --by &lt;FACET&gt; --api &lt;apiId&gt;'. Not in gctl-ro: it reads with a POST that the read-only guard does not admit.
 
 ```text
 gctl ai observe tokens
@@ -713,7 +728,7 @@ gctl ai observe tokens
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--api` | stringSlice |  | LLM proxy API ids (required; repeatable) **Required.** |
-| `--by` | string |  | Break down by model or provider (one of: model, provider) |
+| `--by` | string |  | Break down by model, provider, application, plan, api (one of: model, provider, application, plan, api) |
 | `--from` | string |  | Window start: RFC3339 or epoch milliseconds (overrides --since) |
 | `--since` | string | `24h` | Window ending now: a duration such as 30m, 24h or 7d |
 | `--to` | string |  | Window end: RFC3339 or epoch milliseconds (default now) |
@@ -723,6 +738,7 @@ gctl ai observe tokens
 ```bash
 gctl ai observe tokens --api <apiId> --since 7d
 gctl ai observe tokens --api <apiId> --by model -o json
+gctl ai observe tokens --api <apiId> --by application --since 30d -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `8` UNSUPPORTED, `9` TRANSIENT

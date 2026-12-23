@@ -139,6 +139,7 @@ func redactMap(m map[string]any) map[string]any {
 	_, isJWK := m["kty"]
 	nameValue := isSecretNameValue(m)
 	shaped := shape(m)
+	tally := isTally(m)
 
 	for k, val := range m {
 		switch {
@@ -147,11 +148,7 @@ func redactMap(m map[string]any) map[string]any {
 		case shaped[NormalizeKey(k)]:
 			m[k] = maskValue(val)
 		case IsSecretKey(k):
-			if isTokenCountKey(k) && isNumber(val) {
-				continue
-			}
-
-			m[k] = maskValue(val)
+			m[k] = redactSecretKeyValue(k, val, tally)
 		case nameValue && (strings.EqualFold(k, "value") || NormalizeKey(k) == "headervalue"):
 			m[k] = maskValue(val)
 		case isSessionKey(k) && isString(val):
@@ -170,6 +167,55 @@ func redactMap(m map[string]any) map[string]any {
 	}
 
 	return m
+}
+
+// redactSecretKeyValue masks the value of a secret key: a count (a token
+// count, a tally's pass) stays, API key records keep their ids, anything
+// else is masked deeply.
+func redactSecretKeyValue(k string, val any, tally bool) any {
+	switch {
+	case (isTokenCountKey(k) || tally) && isNumber(val):
+		return val
+	case NormalizeKey(k) == "apikeys":
+		return redactAPIKeyRecords(val)
+	default:
+		return maskValue(val)
+	}
+}
+
+// redactAPIKeyRecords masks a list of API key records (a subscription's
+// apiKeys: [{id, key, createdAt, expireAt, revoked, paused …}]). Only the key
+// itself is the secret: the record id is what 'key revoke' takes, and the
+// dates and flags tell which key is which. Anything that is not such a
+// record (a list of key strings, a map keyed by key) is masked whole.
+func redactAPIKeyRecords(v any) any {
+	list, ok := v.([]any)
+	if !ok {
+		return maskValue(v)
+	}
+
+	for i, item := range list {
+		rec, isMap := item.(map[string]any)
+		if !isMap {
+			list[i] = maskValue(item)
+
+			continue
+		}
+
+		key, hasKey := rec["key"]
+		if !hasKey {
+			list[i] = maskValue(item)
+
+			continue
+		}
+
+		delete(rec, "key")
+		rec = redactMap(rec)
+		rec["key"] = maskValue(key)
+		list[i] = rec
+	}
+
+	return list
 }
 
 // redactHeaderMap masks the values of a header map keyed by header name
@@ -245,6 +291,14 @@ func isBasicCredential(v any) bool {
 	}
 
 	return false
+}
+
+// isTally reports whether m is a result tally ({"pass": 3, "fail": 0,
+// "skip": 1}): a numeric "pass" next to a numeric "fail" is a count of
+// passed checks, not a password. Strings and objects under "pass" are still
+// masked.
+func isTally(m map[string]any) bool {
+	return isNumber(m["pass"]) && isNumber(m["fail"])
 }
 
 func isNumber(v any) bool {

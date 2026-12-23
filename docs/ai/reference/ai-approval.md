@@ -44,8 +44,8 @@ limitations under the License.
 
 Approve or deny an approval request
 
-Decide a pending approval request. --deny (with --reason) is a write; --approve is dangerous and always needs the confirm token of its plan, because approving lets a held tool call run. --validity once (default) approves this call only; --validity 30m lets identical calls of the same caller through for 30 minutes.  
-  
+Decide a pending approval request. --deny (with --reason) is a write; --approve is dangerous and always needs the confirm token of its plan, because approving lets a held tool call run. --validity once (default) approves this call only; --validity 30m lets identical calls of the same caller through for 30 minutes.
+
 The confirm token binds the whole decision it was planned for: --approve, --validity and --reason (the reason is sent with the verdict). Plan with the exact flags you will confirm with: a token from a dry run without --reason (or with another reason or validity) is refused with exit 6 and nothing is sent; plan again to get a token for the new flags.
 
 ```text
@@ -235,6 +235,8 @@ Create an approval notification channel
 
 Create a notification channel from a file ({name, channel: EMAIL|WEBHOOK, target, events[], enabled?}). A webhook URL is a secret: it is never printed back unmasked. A name already used by a notification is refused (exit 6), so a second run stores no duplicate.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai approval notification create
 ```
@@ -349,6 +351,8 @@ Update an approval notification channel
 
 Update a notification channel: the file's fields replace the current ones (GET, merge, PUT with the current version). The webhook URL is read masked; per the AIM approval API (updateApprovalNotification), a masked URL sent back as it was read keeps the stored URL. Any other masked value is refused before any change (exit 2), and so is an unknown field.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai approval notification update <id>
 ```
@@ -379,6 +383,8 @@ gctl ai approval notification update <id> -f patch.json --dry-run
 Create an approval rule
 
 Create an approval rule from a file ({name, enabled, toolPattern|toolIds, approvers[{type,id}], timeToDecideSeconds, timeToRunSeconds, priority, …}). An enabled rule is published to the gateways and starts holding matching tool calls for approval. A name already used by a rule is refused (exit 6), so a second run stores no duplicate.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai approval rule create
@@ -529,6 +535,8 @@ gctl ai approval rule list --search refund_order -o json
 Update an approval rule
 
 Update an approval rule: the file's top-level fields replace the current ones (GET, merge, PUT with the current version). The plan is dangerous when the change can remove protection or widen control: the rule is disabled, a tool is removed, the tool pattern or the argument conditions change, an approver or a rule-access entry is added. An unknown field, or a masked value other than a webhook destination's target, is refused before any change (exit 2). Nothing is sent when the merge changes nothing.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai approval rule update <id>

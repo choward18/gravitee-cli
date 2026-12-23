@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net"
 	"strings"
 
@@ -102,6 +103,15 @@ func classifyLocalError(err error) *Error {
 		return Usage("invalid id: %s", idErr.Reason)
 	}
 
+	// Before the network checks: a file error wraps a syscall.Errno, which has
+	// the methods of a net.Error, so a missing -f file read as "connection
+	// failed", retryable.
+	var file *fs.PathError
+	if errors.As(err, &file) {
+		return Usage("cannot %s the file %s: %s", file.Op, Sanitize(file.Path), file.Err).
+			WithHint("check the path and its permissions")
+	}
+
 	var transport *client.TransportError
 	if (errors.As(err, &transport) || isNetworkError(err)) && isTimeout(err) {
 		// a client timeout is not a refused connection.
@@ -164,7 +174,38 @@ func statusError(status int, fields errorBody) *Error {
 		return Invalid("the server rejected the request with severe findings")
 	}
 
+	if status == 400 && datastoreDown(fields.message) {
+		// The management API answers 400 when its repository (MongoDB) is
+		// unreachable: the request is fine, the server is not.
+		return Transient("the server's datastore is unavailable").
+			WithHint("the request was not the problem; retry once the server's database is reachable again")
+	}
+
 	return statusOnly(status)
+}
+
+// datastoreMarkers are the substrings (lower case) of a repository outage
+// message: the MongoDB driver's timeout and socket errors, Spring's
+// resource failure.
+var datastoreMarkers = []string{
+	"mongotimeoutexception", "mongosocketopenexception", "mongosocketreadexception", "mongosocketexception",
+	"mongoserverunavailableexception", "dataaccessresourcefailureexception",
+	"while waiting for a server that matches", "while waiting to connect",
+	"no server chosen by",
+}
+
+// datastoreDown reports whether a server message says its datastore is
+// unreachable.
+func datastoreDown(message string) bool {
+	m := strings.ToLower(message)
+	for _, marker := range datastoreMarkers {
+		if strings.Contains(m, marker) {
+			return true
+		}
+	}
+
+	return strings.Contains(m, "mongo") && (strings.Contains(m, "timed out after") ||
+		strings.Contains(m, "connection refused"))
 }
 
 func statusOnly(status int) *Error {

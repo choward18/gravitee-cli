@@ -84,7 +84,9 @@ limitations under the License.
 
 Evaluate an authorization request (dry decision)
 
-Ask the authz module for a decision on one request (or a batch with -f), without enforcing anything. References are Type::"id"; a bare --action is sent as Action::"&lt;name&gt;" (an MCP tool call's action is the server-prefixed tool name). --context-attr k=v (repeatable) sends true/false as booleans and integers as numbers. (--context is the global config-context flag.) --include-drafts also evaluates DRAFT policies. --expect PERMIT|FORBID (DENY is FORBID: default-deny answers FORBID) exits 10 on any other decision; a request the server could not evaluate also exits 10. A deny that no policy decided (default deny: FORBID with no reason, or NOT_APPLICABLE) reads 'FORBID (default deny)' in the table and defaultDeny: true in -o json; the gateway's decision log ('gctl ai observe decisions') records the same live call as NOT_APPLICABLE, and both answer 403. --expect FORBID matches NOT_APPLICABLE too. This read is a POST that is not in gctl-ro: it answers a decision for any principal and resource you name.
+Ask the authz module for a decision on one request (or a batch with -f), without enforcing anything. References are Type::"id"; the principal may have an empty id (User::""), the shape the gateway sends for an API-key or keyless caller, which has no subject; a bare --action is sent as Action::"&lt;name&gt;" (an MCP tool call's action is the server-prefixed tool name). --context-attr k=v (repeatable) sends true/false as booleans and integers as numbers. (--context is the global config-context flag.) --include-drafts also evaluates DRAFT policies. --expect PERMIT|FORBID (DENY is FORBID: default-deny answers FORBID) exits 10 on any other decision; a request the server could not evaluate also exits 10. A deny that no policy decided (default deny: FORBID with no reason, or NOT_APPLICABLE) reads 'FORBID (default deny)' in the table and defaultDeny: true in -o json; the gateway's decision log ('gctl ai observe decisions') records the same live call as NOT_APPLICABLE, and both answer 403. --expect FORBID matches NOT_APPLICABLE too. This read is a POST that is not in gctl-ro: it answers a decision for any principal and resource you name.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz check
@@ -104,7 +106,7 @@ gctl ai authz check
 | `--expect` | string |  | Expected decision: PERMIT or FORBID (DENY); exit 10 otherwise (one of: PERMIT, FORBID, DENY) |
 | `-f`, `--file` | string |  | JSON batch: [{principal, action, resource, context}] or {"requests": [...], "includeDrafts": bool} |
 | `--include-drafts` | bool |  | Also evaluate DRAFT policies |
-| `--principal` | string |  | Principal reference, for example 'User::"&lt;sub&gt;"' |
+| `--principal` | string |  | Principal reference, for example 'User::"&lt;sub&gt;"' ('User::""' for an API-key or keyless caller) |
 | `--resource` | string |  | Resource reference, for example 'MCPTool::"&lt;server&gt;.&lt;tool&gt;"' |
 
 **Examples**
@@ -122,6 +124,8 @@ gctl ai authz check -f requests.json --include-drafts -o json
 Add an authorization entity
 
 Add an authorization entity. The server would REPLACE an entity with the same entityId, so add reads it first and exits 6 when it exists (use 'entity update'). Any --parent makes the command dangerous: a parent link grants what the parent is granted. Secret-keyed attributes go in a -f file, never in --attr.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz entity add
@@ -163,6 +167,8 @@ Delete authorization entities in bulk
 
 Delete up to 100 entities by entityId. Only the entities that exist are sent; when none exists nothing is sent. The server cascades to children with no other parent; the plan shows the counts.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz entity bulk delete
 ```
@@ -195,6 +201,8 @@ gctl ai authz entity bulk delete -f ids.json --confirm <token>
 Activate or deactivate authorization entities in bulk
 
 Set the active flag of up to 100 entities. Only entities whose flag differs are sent; when none differs nothing is sent. Dangerous: deactivating or reactivating a principal changes what it is granted.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz entity bulk set-active
@@ -229,6 +237,8 @@ gctl ai authz entity bulk set-active --active=true -f ids.json --confirm <token>
 Create or update authorization entities in bulk
 
 Create or replace entities from a JSON file (an array or {"entities": [...]}). The server replaces an existing entity in full. Entities already stored with the same type, kind, attributes, parents, targets and active flag are skipped; when every entity is unchanged nothing is sent. gctl reads stored attributes masked when they look secret (a secret-named key such as password, a keystore, an HMAC resolverParameter), so it cannot compare them: an entity carrying one is always planned as a replace and re-sent, also when it is unchanged. The confirm token is void once an entity it replaces changes (exit 6); the sent entities are read back (exit 6 if one is missing or differs). Dangerous.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz entity bulk upsert
@@ -345,6 +355,8 @@ Import authorization entities from a file
 
 Import entities from a JSON file (an array, {"entities": [...]}, or one entity; the entities API format or the raw {uid, attrs, parents} format). The server previews the import first (persists nothing) and the plan shows its rows; the import then runs bound to that preview's hash, so a store that changed in between is refused (exit 6). Entities that would not change are left alone. The written entities are read back (exit 6 if one is missing or differs). Dangerous: an import can replace entities and their parents.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz entity import
 ```
@@ -415,6 +427,8 @@ gctl ai authz entity list --parent 'MCPServer::"mcp.github"' -o id
 Update an authorization entity
 
 Change the attributes, parents, targets or active flag of an entity (read, merge, then PUT; the merge runs on the stored values, and an input value that still holds the redaction mask is refused, so a masked secret is never written back). --attr merges one attribute, --remove-attr drops one, -f replaces the fields it names. A change of parents or of the active flag is dangerous, as is a change of a PRINCIPAL's attributes or targets. Nothing is sent when the result equals the stored entity.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz entity update <entityId>
@@ -764,6 +778,8 @@ Create a GAPL policy
 
 Create a GAPL policy (DRAFT). The text is linted first: an error-severity finding refuses the create (--no-lint skips the rules, except GAPL-010). An unconditional permit is refused unless --allow-broad-permit, which makes the command dangerous, as does --deploy. A policy with the same name exits 6. The deprecated kind field is never sent.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz policy create
 ```
@@ -960,6 +976,8 @@ Update a GAPL policy
 
 Change the name, text or targets of a GAPL policy (read, merge, then a full PUT). Updating a DEPLOYED policy changes enforcement at once, so it is dangerous, as is --allow-broad-permit. Nothing changes (and nothing is sent) when the result equals the stored policy. The policy type is fixed at creation.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz policy update <id>
 ```
@@ -997,6 +1015,8 @@ gctl ai authz policy update 3f6304a1-0630-4cd7-a6f3-4c93dbb82bd7 --target my-pdp
 Validate GAPL policy text on the server
 
 Ask the server whether a policy text parses and whether the strict PDPs among its targets would refuse it if it were deployed now. Nothing is stored. Exits 10 when the policy is not valid. This read is a POST that stores nothing; gctl-ro allows it.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz policy validate
@@ -1178,6 +1198,8 @@ Create an authorization schema
 
 Create a named schema document for a PDP gateway (one targetPdpId, optionally as targetPdpId@tag; two gateways, or two tag forms of one targetPdpId, exit 2). A target holds one document: a taken target, or a schema with the same name, exits 6 before the plan. The server's impact preview (what the schema would break or fix) is part of the plan. Dangerous: a schema on a strict PDP makes it refuse writes.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz schema create
 ```
@@ -1295,6 +1317,8 @@ Show what an authorization schema change would affect
 
 Ask the server what a schema document would break or fix on its targets, without storing anything. This read is a POST that stores nothing; gctl-ro allows it.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz schema impact
 ```
@@ -1355,6 +1379,8 @@ gctl ai authz schema list -o json
 Update an authorization schema
 
 Change the name, text or targets of a named schema (read, merge on the stored values, then PUT). The impact preview is part of the plan. Nothing is sent when nothing changes. A new name or target that another schema holds exits 6 before the plan; two PDP gateways (or two tag forms of one) exit 2. A missing schema exits 5. Dangerous.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz schema update <schemaId>
@@ -1441,6 +1467,8 @@ gctl ai authz scim connection capabilities 1129e3dd-8555-4fb9-a892-0944de21ac43 
 Create a SCIM connection
 
 Create a SCIM directory connection. The token is read from stdin (--token-stdin) or a -f file, never from a flag, and never printed. The server probes the directory when the connection is created. A connection with the same name or slug exits 6.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz scim connection create
@@ -1617,6 +1645,8 @@ Test a SCIM connection without saving it
 
 Probe a SCIM directory: is it reachable, is the token accepted, how many resources does it hold. The call goes out from the server, so it is a write-tier command; it stores nothing, except that --connection-id probes the connection's stored base URL with its stored token (another --base-url is refused) and also stores what the directory supports on that connection; that stored view is read back and printed under storedCapabilities.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai authz scim connection test
 ```
@@ -1651,6 +1681,8 @@ gctl ai authz scim connection test --connection-id 1129e3dd-8555-4fb9-a892-0944d
 Update a SCIM connection
 
 Change a SCIM connection (read, merge on the stored values, then PUT). Without --token-stdin (or a token in -f) the stored token is kept. The slug is fixed at creation. Nothing is sent when nothing changes. The update is dangerous when the stored token would follow a new base URL or auth type, when enabled or deactivateAbsent turns off, or when identifierAttributePath or attributeMapping changes. A base URL with user:password@ is refused.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai authz scim connection update <id>

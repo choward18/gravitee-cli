@@ -15,6 +15,7 @@
 package subscription
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/spf13/cobra"
@@ -158,7 +159,8 @@ func newRevokeCmd(f *factory.Factory) *cobra.Command {
 		Use:   "revoke <subId> <keyId>",
 		Short: "Revoke an API key of a subscription",
 		Long: "Revoke one API key at once (calls with it are refused). It cannot be undone. Already revoked or expired " +
-			"(an expired key cannot be used or extended again): nothing is sent.",
+			"(an expired key cannot be used or extended again): nothing is sent. The key id is apiKeys[].id in " +
+			"'gctl ai subscription get <subId> -o json' (the key itself is masked there, its id is not).",
 		Example: "  gctl ai subscription key revoke --api " + exampleAPI + " " + exampleSub + " " + exampleKey + " --dry-run -o json",
 		Args:    aicmd.ExactArgs("subId", "keyId"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -323,21 +325,28 @@ func newRevealCmd(f *factory.Factory) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "reveal <subId>",
+		Use:   "reveal <subId> -f <file>",
 		Short: "Write an API key of a subscription to a new file",
 		Long: "Write the newest usable API key of a subscription (or --key <keyId>) to a new file with mode 0600. The " +
 			"key is never printed: stdout carries only the path and the byte count. An existing file needs --force; a " +
 			"symbolic link is always refused. Revealing a secret is dangerous and needs --confirm. Works for every v4 " +
 			"API, not only AI proxies: a plain PROXY or MESSAGE API (such as the one 'ai bundle init --template proxy' " +
-			"creates) too. This is the way to get a key: 'gctl apim api-key list' masks them.",
-		Example: "  gctl ai subscription key reveal --api " + exampleAPI + " " + exampleSub + " -f ./key.txt --dry-run -o json",
-		Args:    aicmd.ExactArgs("subId"),
+			"creates) too. This is the way to get a key: 'gctl apim api-key list' masks them. The file is -f <file> " +
+			"or a second argument, not both.",
+		Example: "  gctl ai subscription key reveal --api " + exampleAPI + " " + exampleSub + " -f ./key.txt --dry-run -o json\n" +
+			"  gctl ai subscription key reveal --api " + exampleAPI + " " + exampleSub + " ./key.txt --dry-run -o json",
+		Args: revealArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runReveal(f, cmd, args[0], file, keyID, force, confirm)
+			path, err := revealFile(file, args)
+			if err != nil {
+				return err
+			}
+
+			return runReveal(f, cmd, args[0], path, keyID, force, confirm)
 		},
 	}
 
-	cmd.Flags().StringVarP(&file, "file", "f", "", "New file to write the key to (required)")
+	cmd.Flags().StringVarP(&file, "file", "f", "", "New file to write the key to (required, or give it as the second argument)")
 	cmd.Flags().StringVar(&keyID, "key", "", "Reveal this key id instead of the newest usable one")
 	cmd.Flags().BoolVar(&force, "force", false, "Replace an existing regular file")
 	writeLeaf(cmd, &confirm, cmdmeta.TierDangerous, true)
@@ -345,6 +354,32 @@ func newRevealCmd(f *factory.Factory) *cobra.Command {
 	cmdmeta.Surfaces(cmd, cmdmeta.SurfaceManagement)
 
 	return cmd
+}
+
+// revealArgs takes the subscription id and, optionally, the file to write.
+func revealArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 1 || len(args) == 2 {
+		return nil
+	}
+
+	return clierr.Usage("%q requires the subId and a file (-f <file> or a second argument), got %d argument(s)",
+		cmd.CommandPath(), len(args)).
+		WithHint(fmt.Sprintf("run '%s --help' for usage", cmd.CommandPath()))
+}
+
+// revealFile returns the file to write: -f, or the second argument. Both
+// at once is refused, even when they name the same file.
+func revealFile(flag string, args []string) (string, error) {
+	if len(args) < 2 {
+		return flag, nil
+	}
+
+	if flag != "" {
+		return "", clierr.Usage("give the file once: -f %q and the argument %q both name one",
+			clierr.Sanitize(flag), clierr.Sanitize(args[1]))
+	}
+
+	return args[1], nil
 }
 
 func runReveal(f *factory.Factory, cmd *cobra.Command, subID, file, keyID string, force bool, confirm aicmd.ConfirmOpts) error {

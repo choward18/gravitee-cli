@@ -28,11 +28,13 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"gravitee.io/gctl/internal/client"
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/config"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
 )
@@ -299,8 +301,22 @@ func ReadJSONFile(path string) (json.RawMessage, error) {
 	return ReadJSONInput(path, nil)
 }
 
+// AcceptFlagAs lets a command take alias for its flag name (--application
+// for --app): one option, whichever of the two names the caller learned from
+// another command. The help shows name only.
+func AcceptFlagAs(cmd *cobra.Command, name, alias string) {
+	cmd.Flags().SetNormalizeFunc(func(_ *pflag.FlagSet, n string) pflag.NormalizedName {
+		if n == alias {
+			n = name
+		}
+
+		return pflag.NormalizedName(n)
+	})
+}
+
 // ReadJSONInput reads JSON from a file if path is non-empty, otherwise from r.
-// If r is a terminal (nothing piped), it returns an error immediately.
+// A path of "-" reads from r, so "-f -" works on every command that takes a
+// JSON file. If r is a terminal (nothing piped), it returns an error immediately.
 //
 // Input that still holds the redaction mask is refused (exit 2): gctl's
 // printed output is redacted, so a get or export saved from stdout and sent
@@ -316,6 +332,19 @@ func ReadJSONInput(path string, r io.Reader) (json.RawMessage, error) {
 	}
 
 	return data, nil
+}
+
+// ReadJSONInputKeepMask is ReadJSONInput without the masked-value refusal,
+// for a command that restores masked values from the stored object itself
+// (apim api update). The caller must refuse what it cannot restore.
+func ReadJSONInputKeepMask(path string, r io.Reader) (json.RawMessage, error) {
+	return readJSONInput(path, r)
+}
+
+// RejectMasked refuses (exit 2) a JSON document with a masked value in any
+// string, as ReadJSONInput does.
+func RejectMasked(data []byte) error {
+	return rejectMasked(data)
 }
 
 // rejectMasked refuses a JSON document with a masked value in any string.
@@ -346,6 +375,10 @@ func rejectMasked(data []byte) error {
 }
 
 func readJSONInput(path string, r io.Reader) (json.RawMessage, error) {
+	if path == "-" {
+		path = ""
+	}
+
 	if path != "" {
 		path = filepath.Clean(path)
 		data, err := os.ReadFile(path)
@@ -355,7 +388,7 @@ func readJSONInput(path string, r io.Reader) (json.RawMessage, error) {
 		if !json.Valid(data) {
 			return nil, fmt.Errorf("failed to read '%s': invalid JSON", path)
 		}
-		return data, nil
+		return fileref.ResolveJSON(data)
 	}
 
 	if r == nil || isTerminal(r) {
@@ -372,17 +405,13 @@ func readJSONInput(path string, r io.Reader) (json.RawMessage, error) {
 	if !json.Valid(data) {
 		return nil, fmt.Errorf("stdin: invalid JSON")
 	}
-	return data, nil
+	return fileref.ResolveJSON(data)
 }
 
 func ReadPatchFile(path string, r io.Reader) (map[string]any, error) {
 	body := map[string]any{}
 	if path == "" {
 		return body, nil
-	}
-
-	if path == "-" {
-		path = ""
 	}
 
 	data, err := ReadJSONInput(path, r)

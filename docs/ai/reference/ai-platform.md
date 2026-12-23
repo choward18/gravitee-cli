@@ -171,6 +171,8 @@ Replace the platform AM connection
 
 Replace the AM connection Gamma uses (PUT {PLAT}/am/am-config) from a JSON file {baseUrl, amOrganizationId, environmentId, defaultDomainId, defaultDomainHrid, gatewayUrl} of strings; baseUrl (https, http only for a loopback host or the stored baseUrl, no userinfo) and amOrganizationId are required and any other key is refused (exit 2). The PUT replaces every field: a field the file leaves out is cleared, and the plan names it. The server strips trailing slashes from baseUrl. A file equal to the stored connection, without --token-stdin, is reported as unchanged and nothing is sent. Without --token-stdin the stored access token is kept. The access token is read from stdin with --token-stdin, never from a flag or the file. This replaces an environment-wide credential, so it is dangerous: confirm with --confirm &lt;token&gt; from --dry-run. The token binds the file's fields and the current connection, never the access token value: a token from a --dry-run with one access token also confirms a run with another. The command reads the connection back and exits 6 if a field differs from the file (a left-out field must read back empty), or hasAccessToken is false after sending a token.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai platform am set
 ```
@@ -203,6 +205,8 @@ gctl ai platform am set -f am.json --token-stdin --confirm <token> < token.txt
 Test an AM connection without saving it
 
 Ask Gamma to connect to AM with a candidate connection (POST {PLAT}/am/am-config/_test); nothing is saved. The file takes the fields of 'platform am set'; a field it omits falls back to the stored connection. Without --token-stdin the server uses the STORED access token, so the file may then only name the stored baseUrl (or omit it): any other baseUrl exits 2 before a request, because the stored environment-wide token would be sent to that host. With --token-stdin the token read from stdin is used and baseUrl may be a new AM URL. baseUrl must be https (http only for a loopback host or the stored baseUrl), without userinfo. The server makes an outbound call to the AM URL, so this is a write-tier command that gctl-ro does not offer; the plan names the URL and which token is used. Prints {ok, status, message}; exits 10 when AM refuses the connection (ok false).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai platform am test

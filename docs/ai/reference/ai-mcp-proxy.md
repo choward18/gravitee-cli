@@ -27,18 +27,18 @@ limitations under the License.
 | [`gctl ai mcp-proxy deploy`](#gctl-ai-mcp-proxy-deploy) | write | Deploy the pending changes of an MCP proxy |
 | [`gctl ai mcp-proxy duplicate`](#gctl-ai-mcp-proxy-duplicate) | write → dangerous | Duplicate an MCP proxy |
 | [`gctl ai mcp-proxy export`](#gctl-ai-mcp-proxy-export) | read | Export an MCP proxy (secrets redacted) |
-| [`gctl ai mcp-proxy fga disable`](#gctl-ai-mcp-proxy-fga-disable) | dangerous | Disable FGA on an MCP studio and redeploy |
-| [`gctl ai mcp-proxy fga enable`](#gctl-ai-mcp-proxy-fga-enable) | write | Enable FGA on an MCP studio and redeploy |
+| [`gctl ai mcp-proxy fga disable`](#gctl-ai-mcp-proxy-fga-disable) | dangerous | Disable FGA on an MCP studio or proxy and redeploy |
+| [`gctl ai mcp-proxy fga enable`](#gctl-ai-mcp-proxy-fga-enable) | write → dangerous | Enable FGA on an MCP studio or proxy and redeploy |
 | [`gctl ai mcp-proxy filter-tools-list disable`](#gctl-ai-mcp-proxy-filter-tools-list-disable) | dangerous | List every tool to every caller again, and redeploy |
 | [`gctl ai mcp-proxy filter-tools-list enable`](#gctl-ai-mcp-proxy-filter-tools-list-enable) | write | Hide from tools/list the tools a caller may not call, and redeploy |
-| [`gctl ai mcp-proxy get`](#gctl-ai-mcp-proxy-get) | read | Show an MCP proxy (secrets redacted) |
+| [`gctl ai mcp-proxy get`](#gctl-ai-mcp-proxy-get) | read | Show an MCP proxy, or one section of it (secrets redacted) |
 | [`gctl ai mcp-proxy human-approval disable`](#gctl-ai-mcp-proxy-human-approval-disable) | dangerous | Turn off human approval for an MCP proxy |
 | [`gctl ai mcp-proxy human-approval enable`](#gctl-ai-mcp-proxy-human-approval-enable) | write | Turn on human approval for an MCP proxy and redeploy |
 | [`gctl ai mcp-proxy human-approval get`](#gctl-ai-mcp-proxy-human-approval-get) | read | Show whether human approval is on for an MCP proxy |
 | [`gctl ai mcp-proxy import`](#gctl-ai-mcp-proxy-import) | write → dangerous | Import an MCP proxy from a definition |
 | [`gctl ai mcp-proxy list`](#gctl-ai-mcp-proxy-list) | read | List MCP proxies |
 | [`gctl ai mcp-proxy reimport`](#gctl-ai-mcp-proxy-reimport) | dangerous | Re-import the whole definition of an MCP proxy |
-| [`gctl ai mcp-proxy set`](#gctl-ai-mcp-proxy-set) | write | Replace one section of an MCP proxy |
+| [`gctl ai mcp-proxy set`](#gctl-ai-mcp-proxy-set) | write → dangerous | Replace one section of an MCP proxy or studio (flows: rate limits and other policies) |
 | [`gctl ai mcp-proxy set-connection`](#gctl-ai-mcp-proxy-set-connection) | dangerous | Replace the upstream connection of an MCP proxy |
 | [`gctl ai mcp-proxy stats`](#gctl-ai-mcp-proxy-stats) | read | Show request counts for an MCP proxy |
 | [`gctl ai mcp-proxy unavailable-tools`](#gctl-ai-mcp-proxy-unavailable-tools) | read | List studio tools whose catalog source is gone |
@@ -47,7 +47,9 @@ limitations under the License.
 
 Create an MCP proxy
 
-Create a PROXY-mode MCP proxy in front of one upstream MCP server, with one plan (API key by default) and deploy it. The context path is checked first (exit 6 when it is taken). Upstream credentials come only from --upstream-auth-file or -f, never from a flag value. To curate catalog tools into one endpoint, use 'gctl ai mcp-studio create'. --tag (repeatable) gives the new API sharding tags (the key or id of an organization tag, 'gctl apim tag list'; an unknown tag is exit 5 before any write): gctl sets them on the API after the create (management v2 PUT with If-Match), reads them back and redeploys. A gateway started with sharding tags deploys only the APIs that share one of its tags, so an API with no tag answers 404 on such a gateway (the plan notes it); with --tag, gctl warns on stderr when no running gateway would deploy the API ('gctl apim gateway list --api &lt;id&gt;').
+Create a PROXY-mode MCP proxy in front of one upstream MCP server, with one plan (API key by default) and deploy it. --plan-security jwt or oauth2 takes the security configuration from --plan-config-file (the configuration 'gctl ai plan create --config-file' takes, URL hosts checked the same way); the AIM create drops some of its keys (a JWT plan's userClaim and useSystemProxy on 4.14), so gctl sets them through management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. Instead of a configuration file, a JWT plan can take its verification key from --jwt-key-file (a shared HMAC key, or a PEM public key; the GIVEN_KEY resolver), with --jwt-signature (default HMAC_HS256, or RSA_RS256 for a PEM key) and --jwt-user-claim: the key is never printed. --rate-limit &lt;N&gt;/&lt;s|m|h&gt; adds a flow with a rate-limit step (N calls per second, minute or hour on every request, counted per subscription) through management v2 like 'set --section flows', reads it back and redeploys; it reports rateLimit. --subscribe &lt;application name or id&gt; then subscribes that application to the new plan (an application name no active application has is created first, as 'gctl ai application create' does) and reports applicationId and subscriptionId; a keyless plan takes no subscription. On a JWT or OAuth2 plan the application is identified by its client_id: --client-id sets the client_id of the application --subscribe creates (an existing application must already have it). On an API key plan, --key-file &lt;path&gt; writes the subscription's API key to a new 0600 file (never printed; an existing path or a symbolic link is refused before anything is sent), as 'gctl ai subscription key reveal' does: revealing a key is dangerous, so --key-file makes the plan dangerous. The context path is checked first (exit 6 when it is taken). Upstream credentials come only from --upstream-auth-file or -f, never from a flag value. To curate catalog tools into one endpoint, use 'gctl ai mcp-studio create'. --tag (repeatable) gives the new API sharding tags (the key or id of an organization tag, 'gctl apim tag list'; an unknown tag is exit 5 before any write): gctl sets them on the API after the create (management v2 PUT with If-Match), reads them back and redeploys. A gateway started with sharding tags deploys only the APIs that share one of its tags, so an API with no tag answers 404 on such a gateway (the plan notes it); with --tag, gctl warns on stderr when no running gateway would deploy the API ('gctl apim gateway list --api &lt;id&gt;').
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-proxy create
@@ -61,17 +63,25 @@ gctl ai mcp-proxy create
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--client-id` | string |  | With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates |
 | `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
 | `--context-path` | string |  | Gateway context path, e.g. /weather |
 | `--description` | string |  | Proxy description |
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
 | `-f`, `--file` | string |  | Create from this JSON or YAML request body (AIM create shape) |
+| `--jwt-key-file` | string |  | With --plan-security jwt: file holding the shared HMAC key or the PEM public key that verifies tokens (never printed) |
+| `--jwt-signature` | string |  | With --jwt-key-file: the token signature (default HMAC_HS256, or RSA_RS256 for a PEM key) (one of: HMAC_HS256, HMAC_HS384, HMAC_HS512, RSA_RS256, RSA_RS384, RSA_RS512) |
+| `--jwt-user-claim` | string |  | With --jwt-key-file: the claim that names the user (the plan's userClaim) |
+| `--key-file` | string |  | With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous) **Escalates the run to dangerous.** |
 | `--name` | string |  | Proxy name |
 | `--no-deploy` | bool |  | Create without deploying (the proxy stays STOPPED) |
+| `--plan-config-file` | string |  | JSON or YAML security configuration of a jwt or oauth2 plan (required for them) |
 | `--plan-name` | string | `Default` | Name of the plan |
-| `--plan-security` | string | `api-key` | Security of the plan: api-key or keyless (one of: api-key, keyless) |
+| `--plan-security` | string | `api-key` | Security of the plan: api-key, keyless, jwt or oauth2 (one of: api-key, keyless, jwt, oauth2) |
 | `--protocol-version` | stringSlice |  | Supported MCP protocol version (repeatable; server default when omitted) |
+| `--rate-limit` | string |  | Add a rate-limit flow: &lt;N&gt;/&lt;s\|m\|h&gt; calls (e.g. 5/m) on every request |
 | `--server-url` | string |  | Upstream MCP server URL |
+| `--subscribe` | string |  | After the create, subscribe this application (name or id; an unknown name is created) to the new plan |
 | `--tag` | stringSlice |  | Sharding tag key or id of the new API (repeatable): only gateways with a matching tag, or without tags, deploy it |
 | `--upstream-auth-file` | string |  | JSON or YAML upstream auth object ({type: bearer\|api-key\|basic\|passthrough\|none, …}) |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
@@ -81,8 +91,11 @@ gctl ai mcp-proxy create
 ```bash
 gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp
 gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --upstream-auth-file auth.json --dry-run -o json
+gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --plan-config-file jwt.json --dry-run -o json
 gctl ai mcp-proxy create -f proxy.json
 gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --tag internal --dry-run -o json
+gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --rate-limit 5/m --subscribe team-assistant --key-file ./weather-key.txt --dry-run -o json
+gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --jwt-key-file ./hmac.key --jwt-user-claim sub --subscribe team-assistant --client-id team-assistant --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
@@ -219,9 +232,9 @@ gctl ai mcp-proxy export 2f1c0e5a-0000-4000-8000-000000000001 --out proxy.json
 
 ## gctl ai mcp-proxy fga disable
 
-Disable FGA on an MCP studio and redeploy
+Disable FGA on an MCP studio or proxy and redeploy
 
-Turn fine-grained authorization (the authz PEP step) on or off for an MCP studio, then redeploy it. Until the redeploy, calls are not governed by the new setting: with --no-deploy the result says governed:false. A PROXY-mode proxy has no FGA: the command exits 8 without any change. FGA decides on the user a call carries (a JWT or OAuth2 plan): a call through an API key, keyless or mTLS plan carries none and is denied by default, so enable counts the live subscriptions of those plans and warns (plan note and stderr) when any would lose access.
+Turn fine-grained authorization (the authz PEP step) on or off for an MCP studio, then redeploy it. Until the redeploy, calls are not governed by the new setting: with --no-deploy the result says governed:false. A PROXY-mode proxy has no AIM FGA switch: on one, enable writes the flows FGA uses on a studio (the authz PEP on tools/call, the authz list filter on tools/list) first in its API flows through management v2, and disable removes them; both are dangerous there, and the result says via:flows. FGA decides on the user a call carries (a JWT or OAuth2 plan): a call through an API key, keyless or mTLS plan carries none and is denied by default, so enable counts the live subscriptions of those plans and warns (plan note and stderr) when any would lose access.
 
 ```text
 gctl ai mcp-proxy fga disable <apiId>
@@ -252,9 +265,9 @@ gctl ai mcp-proxy fga disable 2f1c0e5a-0000-4000-8000-000000000001 --confirm <to
 
 ## gctl ai mcp-proxy fga enable
 
-Enable FGA on an MCP studio and redeploy
+Enable FGA on an MCP studio or proxy and redeploy
 
-Turn fine-grained authorization (the authz PEP step) on or off for an MCP studio, then redeploy it. Until the redeploy, calls are not governed by the new setting: with --no-deploy the result says governed:false. A PROXY-mode proxy has no FGA: the command exits 8 without any change. FGA decides on the user a call carries (a JWT or OAuth2 plan): a call through an API key, keyless or mTLS plan carries none and is denied by default, so enable counts the live subscriptions of those plans and warns (plan note and stderr) when any would lose access.
+Turn fine-grained authorization (the authz PEP step) on or off for an MCP studio, then redeploy it. Until the redeploy, calls are not governed by the new setting: with --no-deploy the result says governed:false. A PROXY-mode proxy has no AIM FGA switch: on one, enable writes the flows FGA uses on a studio (the authz PEP on tools/call, the authz list filter on tools/list) first in its API flows through management v2, and disable removes them; both are dangerous there, and the result says via:flows. FGA decides on the user a call carries (a JWT or OAuth2 plan): a call through an API key, keyless or mTLS plan carries none and is denied by default, so enable counts the live subscriptions of those plans and warns (plan note and stderr) when any would lose access.
 
 ```text
 gctl ai mcp-proxy fga enable <apiId>
@@ -262,7 +275,7 @@ gctl ai mcp-proxy fga enable <apiId>
 
 | Tier | Max tier | Dry run | Idempotent | gctl-ro | Security relevant | Surfaces | Verified on |
 |---|---|---|---|---|---|---|---|
-| write | write | client | yes | no | yes | management, gamma | 4.14.3 |
+| write | dangerous | client | yes | no | yes | management, gamma | 4.14.3 |
 
 **Flags**
 
@@ -351,9 +364,9 @@ gctl ai mcp-proxy filter-tools-list enable 2f1c0e5a-0000-4000-8000-000000000001 
 
 ## gctl ai mcp-proxy get
 
-Show an MCP proxy (secrets redacted)
+Show an MCP proxy, or one section of it (secrets redacted)
 
-Show an MCP proxy. The server returns upstream credentials in clear; gctl always masks them (there is no flag to show them).
+Show an MCP proxy. The server returns upstream credentials in clear; gctl always masks them (there is no flag to show them). --section flows or analytics shows that section of the management v2 API definition, in the shape 'set --section' takes.
 
 ```text
 gctl ai mcp-proxy get <apiId>
@@ -361,13 +374,20 @@ gctl ai mcp-proxy get <apiId>
 
 | Tier | Max tier | Dry run | Idempotent | gctl-ro | Surfaces | Verified on |
 |---|---|---|---|---|---|---|
-| read | read | none | yes | yes | gamma | 4.14.3 |
+| read | read | none | yes | yes | gamma, management | 4.14.3 |
+
+**Flags**
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--section` | string |  | Show one section instead of the proxy: flows or analytics (one of: flows, analytics) |
 
 **Examples**
 
 ```bash
 gctl ai mcp-proxy get 2f1c0e5a-0000-4000-8000-000000000001
 gctl ai mcp-proxy get 2f1c0e5a-0000-4000-8000-000000000001 -o json
+gctl ai mcp-proxy get 2f1c0e5a-0000-4000-8000-000000000001 --section flows -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `8` UNSUPPORTED, `9` TRANSIENT
@@ -456,7 +476,9 @@ gctl ai mcp-proxy human-approval get 2f1c0e5a-0000-4000-8000-000000000001 -o jso
 
 Import an MCP proxy from a definition
 
-Create an MCP proxy from an exported definition (the 'mcp-proxy export' format). The server previews the import first (nothing is stored) and the plan shows the preview; --dry-run stops there. A masked value (an export is redacted) is refused: put the secrets back in the file first. A definition whose proxy already exists (the same file imported twice, or an unrenamed export) exits 6: rename api.name and the listener paths and drop gamma.entityId for a copy, or use 'reimport' to replace that proxy.
+Create an MCP proxy from an exported definition (the 'mcp-proxy export' format). The server previews the import first (nothing is stored) and the plan shows the preview; --dry-run stops there. A masked value (an export is redacted) is refused: put the secrets back in the file first. A definition whose proxy already exists (the same file imported twice, or an unrenamed export) exits 6: rename api.name and the listener paths and drop gamma.entityId for a copy, or use 'reimport' to replace that proxy. The import route stores neither api.flows nor the flows of a plan: gctl then sets them through management v2, reads them back and reports flowsRepaired; a part that does not read back is exit 6, which names it.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-proxy import
@@ -521,7 +543,9 @@ gctl ai mcp-proxy list --all -o id
 
 Re-import the whole definition of an MCP proxy
 
-Replace the whole definition of an existing MCP proxy with a definition file. Anything the file does not carry (a flow step, an authz PEP, a plan) is removed, so this is dangerous. The server previews it first.
+Replace the whole definition of an existing MCP proxy with a definition file. Anything the file does not carry (a flow step, an authz PEP, a plan) is removed, so this is dangerous. The server previews it first. The import route stores neither api.flows nor the flows of a plan: when the file carries them, gctl then sets them through management v2 so the stored flows equal the file's, reads them back, and reports flowsRepaired; a part that does not read back is exit 6, which names it (the proxy is reimported).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-proxy reimport <apiId>
@@ -550,17 +574,19 @@ gctl ai mcp-proxy reimport 2f1c0e5a-0000-4000-8000-000000000001 -f proxy.json --
 
 ## gctl ai mcp-proxy set
 
-Replace one section of an MCP proxy
+Replace one section of an MCP proxy or studio (flows: rate limits and other policies)
 
-Replace one section of an MCP proxy and redeploy it: entrypoints ({contextPath}) or protocol-versions ({supportedProtocolVersions, endpointProtocolVersions}). A file equal to the current section changes nothing.
+Replace one section of an MCP proxy (PROXY or STUDIO mode) and redeploy it: entrypoints ({contextPath}), protocol-versions ({supportedProtocolVersions, endpointProtocolVersions}), flows ({flows, flowExecution?}, the shape 'gctl ai mcp-proxy get &lt;apiId&gt; --section flows -o json' prints, or a list of flows) or analytics (the analytics object: logging, tracing, sampling). A file equal to the current section changes nothing. The flows and analytics sections are written on the management v2 API definition (PUT with If-Match; the rest of the definition is sent back as read): AIM has no route for them. A flows body without flowExecution keeps the stored one; plan flows are not set here ('gctl apim plan update'). The plan is dangerous (confirm token) when the change removes or disables any policy step (an authz PEP included), adds, enables or changes a step of any policy (a step that can send request data to another host, run a script or set identity says so), changes the selectors or condition of the flow that holds an enabled step, changes the flow execution, turns analytics off, or makes logging record headers or payloads. A new flow with no step, or adding or enabling a rate-limit, quota or spike-arrest step, stays a write ('gctl ai apply' treats any flows change as dangerous). For these two sections the proxy is deployed afterwards only when it was DEPLOYED before the change (so no earlier pending change is published with it), unless --no-deploy.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-proxy set <apiId>
 ```
 
-| Tier | Max tier | Dry run | Idempotent | gctl-ro | Surfaces | Verified on |
-|---|---|---|---|---|---|---|
-| write | write | client | yes | no | management, gamma | 4.14.3 |
+| Tier | Max tier | Dry run | Idempotent | gctl-ro | Security relevant | Surfaces | Verified on |
+|---|---|---|---|---|---|---|---|
+| write | dangerous | client | yes | no | yes | management, gamma | 4.14.3 |
 
 **Flags**
 
@@ -571,7 +597,7 @@ gctl ai mcp-proxy set <apiId>
 | `-f`, `--file` | string |  | Section document (JSON or YAML) |
 | `--label` | string | `gctl ai mcp-proxy set` | Deployment label (cut to 32 characters) |
 | `--no-deploy` | bool |  | Change the section without redeploying |
-| `--section` | string |  | Section to replace: entrypoints or protocol-versions (one of: entrypoints, protocol-versions) |
+| `--section` | string |  | Section to replace: entrypoints, protocol-versions, flows or analytics (one of: entrypoints, protocol-versions, flows, analytics) |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
 
 **Examples**
@@ -579,6 +605,7 @@ gctl ai mcp-proxy set <apiId>
 ```bash
 gctl ai mcp-proxy set 2f1c0e5a-0000-4000-8000-000000000001 --section entrypoints -f entrypoints.json
 gctl ai mcp-proxy set 2f1c0e5a-0000-4000-8000-000000000001 --section protocol-versions -f versions.json --dry-run -o json
+gctl ai mcp-proxy set 2f1c0e5a-0000-4000-8000-000000000001 --section flows -f flows.json --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
@@ -588,6 +615,8 @@ gctl ai mcp-proxy set 2f1c0e5a-0000-4000-8000-000000000001 --section protocol-ve
 Replace the upstream connection of an MCP proxy
 
 Replace the upstream server URL and credential of a PROXY-mode MCP proxy, then redeploy it. The file holds {serverUrl?, upstreamAuth, sharedConfiguration?}; serverUrl defaults to the current one. The upstreamAuth type is none, bearer {token}, api-key {apiKeyHeader, apiKey} or basic {username, password}; passthrough is accepted but stored as none on a proxy (AIM keeps no credential for either; gctl does not check what the gateway then sends upstream), and elicitation-oauth is refused by the server for a proxy (studios only). Credentials come only from the file. A studio has no connection: use 'gctl ai mcp-studio set-upstream-auth'. Because secrets are write-only, every run sends the PUT (it is not detected as a no-op).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-proxy set-connection <apiId>

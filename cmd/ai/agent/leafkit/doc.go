@@ -27,6 +27,7 @@ import (
 
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/clierr"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/redact"
 )
 
@@ -65,6 +66,10 @@ func ReadDoc(path string, stdin io.Reader, flag string) (json.RawMessage, error)
 
 	if _, ok := doc.(map[string]any); !ok {
 		return nil, clierr.Usage("%s must hold one JSON or YAML object", flag)
+	}
+
+	if doc, err = fileref.Resolve(doc); err != nil {
+		return nil, err
 	}
 
 	if p := maskedSecret("", doc); p != "" {

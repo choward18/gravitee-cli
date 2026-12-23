@@ -31,6 +31,7 @@ limitations under the License.
 | [`gctl ai subscription key renew`](#gctl-ai-subscription-key-renew) | write | Issue a new API key for a subscription |
 | [`gctl ai subscription key reveal`](#gctl-ai-subscription-key-reveal) | dangerous | Write an API key of a subscription to a new file |
 | [`gctl ai subscription key revoke`](#gctl-ai-subscription-key-revoke) | dangerous | Revoke an API key of a subscription |
+| [`gctl ai subscription key rotate`](#gctl-ai-subscription-key-rotate) | dangerous | Issue a new API key, revoke the previous ones and write the new key to a new file |
 | [`gctl ai subscription key set-expiry`](#gctl-ai-subscription-key-set-expiry) | write → dangerous | Set when an API key of a subscription expires |
 | [`gctl ai subscription list`](#gctl-ai-subscription-list) | read | List the subscriptions of an AI proxy |
 | [`gctl ai subscription pause`](#gctl-ai-subscription-pause) | write | Pause a subscription |
@@ -137,7 +138,7 @@ gctl ai subscription close --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0
 
 Subscribe an application to a plan of an AI proxy
 
-Subscribe an application to a plan of an LLM, MCP or A2A proxy (grants access). When the application already holds a live subscription (PENDING, ACCEPTED or PAUSED) to that plan, nothing is sent and that subscription is returned (status "exists"). On a plan that does not validate subscriptions automatically the server accepts a subscription made by an API owner or admin at once, skipping the approval: dangerous, needs --confirm. Find application ids with 'gctl ai application list'.
+Subscribe an application to a plan of an LLM, MCP or A2A proxy (grants access). When the application already holds a live subscription (PENDING, ACCEPTED or PAUSED) to that plan, nothing is sent and that subscription is returned (status "exists"). On a plan that does not validate subscriptions automatically the server accepts a subscription made by an API owner or admin at once, skipping the approval: dangerous, needs --confirm. Find application ids with 'gctl ai application list'. --metadata key=value (repeatable) and --metadata-file set the subscription metadata a policy reads as #subscription.metadata[...] (the create then goes through the management v2 route, which takes it) and are read back; an existing live subscription with other metadata is a conflict (exit 6). Metadata values are printed masked (they often hold credentials), and a --metadata value that holds the mask is refused.
 
 ```text
 gctl ai subscription create
@@ -155,6 +156,8 @@ gctl ai subscription create
 | `--application` | string |  | Application id (required) |
 | `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
+| `--metadata` | stringArray |  | Set a subscription metadata entry, key=value (repeatable; wins over --metadata-file; put credential values in --metadata-file, not on the command line) |
+| `--metadata-file` | string |  | JSON object of subscription metadata, string values ('-' reads stdin) |
 | `--plan` | string |  | Plan id (required) |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
 
@@ -162,6 +165,7 @@ gctl ai subscription create
 
 ```bash
 gctl ai subscription create --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 --plan 2d07ee29-bb88-5b31-a90f-fd80fd5c2555 --application 76bcccff-b198-5f5e-ba5e-bdae70c21539
+gctl ai subscription create --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 --plan 2d07ee29-bb88-5b31-a90f-fd80fd5c2555 --application 76bcccff-b198-5f5e-ba5e-bdae70c21539 --metadata team=payments --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
@@ -202,7 +206,7 @@ gctl ai subscription export --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 --status 
 
 Show a subscription of an AI proxy
 
-Show one subscription of an LLM, MCP or A2A proxy. Its API keys are listed with the key value masked.
+Show one subscription of an LLM, MCP or A2A proxy. Its API keys are listed with the key value masked (their ids are not). metadata is read from the management v2 route (the AIM detail has none), with its keys shown and its values masked (they often hold credentials); it is left out when that route cannot be read.
 
 ```text
 gctl ai subscription get <subId>
@@ -261,10 +265,10 @@ gctl ai subscription key renew --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045d
 
 Write an API key of a subscription to a new file
 
-Write the newest usable API key of a subscription (or --key &lt;keyId&gt;) to a new file with mode 0600. The key is never printed: stdout carries only the path and the byte count. An existing file needs --force; a symbolic link is always refused. Revealing a secret is dangerous and needs --confirm. Works for every v4 API, not only AI proxies: a plain PROXY or MESSAGE API (such as the one 'ai bundle init --template proxy' creates) too. This is the way to get a key: 'gctl apim api-key list' masks them.
+Write the newest usable API key of a subscription (or --key &lt;keyId&gt;) to a new file with mode 0600. The key is never printed: stdout carries only the path and the byte count. An existing file needs --force; a symbolic link is always refused. Revealing a secret is dangerous and needs --confirm. Works for every v4 API, not only AI proxies: a plain PROXY or MESSAGE API (such as the one 'ai bundle init --template proxy' creates) too. This is the way to get a key: 'gctl apim api-key list' masks them. The file is -f &lt;file&gt; or a second argument, not both.
 
 ```text
-gctl ai subscription key reveal <subId>
+gctl ai subscription key reveal <subId> -f <file>
 ```
 
 | Tier | Max tier | Dry run | Idempotent | gctl-ro | Surfaces | Verified on |
@@ -278,7 +282,7 @@ gctl ai subscription key reveal <subId>
 | `--api` | string |  | The API id of any v4 API: an LLM, MCP or A2A proxy, or a PROXY or MESSAGE API (required) |
 | `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
-| `-f`, `--file` | string |  | New file to write the key to (required) |
+| `-f`, `--file` | string |  | New file to write the key to (required, or give it as the second argument) |
 | `--force` | bool |  | Replace an existing regular file |
 | `--key` | string |  | Reveal this key id instead of the newest usable one |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
@@ -287,6 +291,7 @@ gctl ai subscription key reveal <subId>
 
 ```bash
 gctl ai subscription key reveal --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 -f ./key.txt --dry-run -o json
+gctl ai subscription key reveal --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 ./key.txt --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
@@ -295,7 +300,7 @@ gctl ai subscription key reveal --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045
 
 Revoke an API key of a subscription
 
-Revoke one API key at once (calls with it are refused). It cannot be undone. Already revoked or expired (an expired key cannot be used or extended again): nothing is sent.
+Revoke one API key at once (calls with it are refused). It cannot be undone. Already revoked or expired (an expired key cannot be used or extended again): nothing is sent. The key id is apiKeys[].id in 'gctl ai subscription get &lt;subId&gt; -o json' (the key itself is masked there, its id is not).
 
 ```text
 gctl ai subscription key revoke <subId> <keyId>
@@ -318,6 +323,39 @@ gctl ai subscription key revoke <subId> <keyId>
 
 ```bash
 gctl ai subscription key revoke --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 83d5c945-20cc-417f-95c9-4520cca17f3c --dry-run -o json
+```
+
+**Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
+
+## gctl ai subscription key rotate
+
+Issue a new API key, revoke the previous ones and write the new key to a new file
+
+Rotate the API key of an ACCEPTED or PAUSED subscription in one run: issue a new key (what 'key renew' does), revoke every key that was active before it at once (what 'key revoke' does; callers that still use one are refused, and it cannot be undone), then write the new key to a new file with mode 0600 (what 'key reveal' does: the key is never printed, stdout carries only the path and the byte count). The file is checked first: an existing path or a symbolic link is refused before any request. Dangerous (it reveals a key and revokes keys): the plan lists each request and needs --confirm. Each run issues another key. When a step after the renew fails, the error names the new key: write it with 'key reveal --key &lt;keyId&gt;' and revoke the rest with 'key revoke'.
+
+```text
+gctl ai subscription key rotate <subId> -f <file>
+```
+
+| Tier | Max tier | Dry run | Idempotent | gctl-ro | Surfaces |
+|---|---|---|---|---|---|
+| dangerous | dangerous | client | no | no | management, gamma |
+
+**Flags**
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--api` | string |  | The API id of the LLM, MCP or A2A proxy (required) |
+| `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
+| `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
+| `-f`, `--file` | string |  | New file to write the new key to (required; an existing path or a symbolic link is refused) |
+| `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
+
+**Examples**
+
+```bash
+gctl ai subscription key rotate --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 -f ./new-key.txt --dry-run -o json
+gctl ai subscription key rotate --api 91b4d8f1-2d72-59a9-8073-7ea05e0638d4 13045dc0-0343-5f6e-8fab-700e1779e7a5 -f ./new-key.txt --confirm <token>
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT

@@ -36,6 +36,8 @@ Create a workflow tool
 
 Create a workflow tool (status DRAFT) from an Arazzo 1.1.0 document whose sourceDescriptions point at API proxies (apim://api/&lt;apiId&gt;). Validate it first with 'workflow-tool validate'; publish it with 'workflow-tool publish'. --source-auth-file holds [{sourceRef, apiEntityId, authProfileId?}]: each sourceRef must name a sourceDescription of the document and each authProfileId an auth profile (checked before any write, exit 2; publish would refuse them). The server derives the entityId from the name, or from a given entityId, as workflow-tool.&lt;lower-case slug&gt; (a leading workflow-tool. is not repeated). A name or entityId another workflow tool holds is refused before any write (exit 6), so a second run of the same create exits 6 and writes nothing. status cannot be set (publish makes a tool ACTIVE). The tool is read back: every key sent must show (exit 6 otherwise).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai workflow-tool create
 ```
@@ -180,6 +182,8 @@ gctl ai workflow-tool publish 3c9e0d1a-0000-4000-8000-000000000001 --dry-run -o 
 Update a workflow tool
 
 Update a workflow tool: only the file's keys that change the tool (name, description, entityId, draftArazzo, graphState, sourceAuth) are sent, and the server keeps the others; --arazzo-file replaces draftArazzo. A file that changes nothing sends no request, so a get, edited and sent back, sends only the edit. A changed masked value is refused, and so are status (publish sets it), a blank name, an empty draftArazzo, and a sourceAuth whose sourceRef the document does not name or whose auth profile does not exist (exit 2). An entityId is stored as workflow-tool.&lt;lower-case slug&gt;. A name or entityId another workflow tool holds is refused before any write (exit 6). A rename keeps the entityId (and the catalog tool's name). A published tool keeps serving the published version: publish it again to change the catalog tool.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai workflow-tool update <id>

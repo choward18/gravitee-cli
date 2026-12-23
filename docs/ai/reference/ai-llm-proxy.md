@@ -40,7 +40,9 @@ limitations under the License.
 
 Create an LLM proxy
 
-Create an LLM proxy (universal type) with one inline provider and one plan, or from a full -f body (the console's CreateLlmProxyRequest: providers may be inline or catalog-backed). Inline providers are checked against the connector schema (GET …/_schema); the context path and the name are verified free (_verify/paths, _verify/entity-id) right before the create. The flags create a provider without authentication: give credentials with -f, never as a flag. A KEY_LESS plan (--plan keyless, or in -f) lets anyone call the proxy, so the plan is dangerous then (confirm token).
+Create an LLM proxy (universal type) with one inline provider and one plan, or from a full -f body (the console's CreateLlmProxyRequest: providers may be inline or catalog-backed). Inline providers are checked against the connector schema (GET …/_schema); the context path and the name are verified free (_verify/paths, _verify/entity-id) right before the create. The flags create a provider without authentication: give credentials with -f, never as a flag. The AIM create drops some keys of a JWT plan (extractClaims, propagateAuthHeader and userClaim on 4.14): gctl sets them through management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. A KEY_LESS plan (--plan keyless, or in -f) lets anyone call the proxy, so the plan is dangerous then (confirm token). --subscribe &lt;application name or id&gt; then subscribes that application to the new plan (an application name no active application has is created first, as 'gctl ai application create' does) and reports applicationId and subscriptionId; a keyless plan takes no subscription. On a JWT or OAuth2 plan the application is identified by its client_id: --client-id sets the client_id of the application --subscribe creates (an existing application must already have it). On an API key plan, --key-file &lt;path&gt; writes the subscription's API key to a new 0600 file (never printed; an existing path or a symbolic link is refused before anything is sent), as 'gctl ai subscription key reveal' does: revealing a key is dangerous, so --key-file makes the plan dangerous.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai llm-proxy create
@@ -54,6 +56,7 @@ gctl ai llm-proxy create
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--client-id` | string |  | With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates |
 | `--confirm` | string |  | Run the plan confirmed by this token (from --dry-run or the exit-2 error envelope; valid 10 minutes) |
 | `--context-path` | string |  | Context path (default /&lt;name&gt;; no trailing slash) |
 | `--deploy` | bool |  | Start and deploy the proxy right after creating it |
@@ -61,10 +64,12 @@ gctl ai llm-proxy create
 | `--dry-run` | bool |  | Print the plan and its confirm token on stdout, change nothing |
 | `-f`, `--file` | string |  | CreateLlmProxyRequest body (JSON or YAML; - for stdin) |
 | `--format` | string | `OPEN_AI_COMPATIBLE` | Inline provider: request format (one of: OPEN_AI_COMPATIBLE, OPEN_AI, ANTHROPIC, GEMINI, BEDROCK, VERTEX_AI) |
+| `--key-file` | string |  | With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous) **Escalates the run to dangerous.** |
 | `--model` | stringArray |  | Inline provider: model name (repeatable, at least one) |
 | `--name` | string |  | Proxy name |
 | `--plan` | string | `api-key` | Security of the plan created with the proxy (one of: api-key, keyless) |
 | `--provider-name` | string |  | Inline provider: name (default &lt;name&gt;-provider) |
+| `--subscribe` | string |  | After the create, subscribe this application (name or id; an unknown name is created) to the new plan |
 | `--target` | string |  | Inline provider: base URL of the LLM service |
 | `--version` | string | `1.0` | API version |
 | `--yes` | bool |  | Confirm interactively; accepted only when stdin is a terminal (agents and CI use --confirm) |
@@ -74,6 +79,7 @@ gctl ai llm-proxy create
 ```bash
 gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini
 gctl ai llm-proxy create -f proxy.json --dry-run -o json
+gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini --deploy --subscribe team-assistant --key-file ./team-llm-key.txt --dry-run -o json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `6` CONFLICT, `7` INVALID, `8` UNSUPPORTED, `9` TRANSIENT
@@ -207,6 +213,8 @@ gctl ai llm-proxy export 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b -f proxy.json
 
 Show an LLM proxy, or one section of it (secrets redacted)
 
+Show an LLM proxy, or one section of it with --section. Every 'llm-proxy set' section name works here and prints a body that 'set --section &lt;same name&gt; -f' takes back unchanged: providers and endpoint-group:&lt;name&gt; print the body set compares and sends, entrypoints, flows and guardrails the stored section. endpoint-groups and plans are read-only. A provider credential prints masked: a masked body is refused by set, so put the real value (or a secret:// reference) back first.
+
 ```text
 gctl ai llm-proxy get <apiId>
 ```
@@ -219,13 +227,14 @@ gctl ai llm-proxy get <apiId>
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--section` | string |  | Show one section instead of the proxy (one of: endpoint-groups, entrypoints, flows, guardrails, plans) |
+| `--section` | string |  | Show one section instead of the proxy: providers \| endpoint-group:&lt;name&gt; \| entrypoints \| flows \| guardrails \| endpoint-groups \| plans |
 
 **Examples**
 
 ```bash
 gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b
 gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b --section flows -o json
+gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b --section providers -o json > providers.json
 ```
 
 **Exit codes**: `0` OK, `1` ERROR, `2` USAGE, `3` AUTH, `4` FORBIDDEN, `5` NOT_FOUND, `8` UNSUPPORTED, `9` TRANSIENT
@@ -235,6 +244,8 @@ gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b --section flows -o js
 Create an LLM proxy from an export envelope
 
 Create an LLM proxy from a definition envelope as 'export' writes it. The server refuses an envelope whose api.id exists already (api.exists): drop api.id and change api.name and the listener paths to import a copy. The listener paths and the name are checked free first (_verify, persists nothing), so a second run stops there (exit 6). A KEY_LESS plan makes the import dangerous (anyone can call the proxy). There is no server preview: --dry-run prints the client plan.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai llm-proxy import
@@ -299,6 +310,8 @@ Replace an LLM proxy's whole definition from an export envelope
 
 Overwrite the proxy with the envelope (PUT …/_import/definition). A whole replace can drop a policy step, a plan or a guardrail, so it is dangerous. The proxy then needs a deploy. An envelope equal to the stored export (server ids, timestamps and derived names aside) changes nothing: no call, no token. After the write the export is read back and must hold the envelope (exit 6 otherwise).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai llm-proxy reimport <apiId>
 ```
@@ -357,7 +370,9 @@ gctl ai llm-proxy schema --source 5d6e7f80-91a2-4b3c-8d4e-5f6a7b8c9d0e
 
 Replace one section of an LLM proxy, then deploy it
 
-Replace one section with the -f body (the GET shape or the PUT shape both work): providers, endpoint-group:&lt;name&gt;, entrypoints, flows or guardrails. A body equal to the stored section makes no PUT. The plan is dangerous (confirm token) when the change removes or changes an enabled policy step (an authorization PEP included) or the selectors or condition of the flow that holds it, changes the flow execution, removes a guardrail, turns enforceUsage off, or sets, replaces or detaches a provider credential (or moves a credentialed provider to another target), or, in an endpoint group, turns TLS checks off (trustAll, hostnameVerifier), enables or moves an upstream proxy, changes the key or trust store, or changes the upstream headers. A flows body without flowExecution keeps the stored one; plan flows are not set here (use 'gctl ai plan update'). The proxy is deployed afterwards only when it was DEPLOYED before the change (so no earlier pending change is published with it), unless --no-deploy.
+Replace one section with the -f body (the GET shape or the PUT shape both work): providers, endpoint-group:&lt;name&gt;, entrypoints, flows or guardrails; 'get --section &lt;same name&gt;' prints a body this takes back. A body equal to the stored section makes no PUT. The plan is dangerous (confirm token) when the change removes or changes an enabled policy step (an authorization PEP included) or the selectors or condition of the flow that holds it, changes the flow execution, adds or enables a step that can send request data to another host or set identity (http-callout, dynamic-routing, groovy, javascript, policy-assign-attributes, or a transform-headers step on Authorization), removes a guardrail, turns enforceUsage off, or sets, replaces or detaches a provider credential (or moves a credentialed provider to another target), or, in an endpoint group, turns TLS checks off (trustAll, hostnameVerifier), enables or moves an upstream proxy, changes the key or trust store, or changes the upstream headers. A flows body without flowExecution keeps the stored one; plan flows are not set here (use 'gctl ai plan update'). Guardrail effects are read-only on this route: a guardrails body that changes them is refused (exit 2). The proxy is deployed afterwards only when it was DEPLOYED before the change (so no earlier pending change is published with it), unless --no-deploy.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai llm-proxy set <apiId>
@@ -383,6 +398,7 @@ gctl ai llm-proxy set <apiId>
 ```bash
 gctl ai llm-proxy get 9f0a… --section flows -o json > flows.json
 gctl ai llm-proxy set 9f0a… --section flows -f flows.json --dry-run -o json
+gctl ai llm-proxy get 9f0a… --section endpoint-group:llm-proxy.team-llm -o json > group.json
 gctl ai llm-proxy set 9f0a… --section endpoint-group:llm-proxy.team-llm -f group.json
 ```
 

@@ -30,7 +30,7 @@ gctl commands --json --prefix "ai mcp-proxy" | jq '.[0] | keys'
 ```
 
 `gctl commands --json` gives, for every leaf: `path`, `args`, `flags` (name, type, default, enum, required,
-`escalatesTo`), `tier` and `maxTier`, `dryRun` (`none`, `client`, `server`), `idempotent`, `availableInReadOnly`,
+`escalatesTo`), `tier` and `maxTier`, `dryRun` (`none`, `client`, `server`, or `intercept`: an `apim`/`am` write whose `--dry-run` sends the reads, holds back the first write and prints it), `idempotent`, `availableInReadOnly`,
 `requires`, `surfaces`, `securityRelevant`, `untrustedOutputFields`, `examples`. A flag with `escalatesTo` raises
 any run that gives it to that tier (a flag that makes gctl print secrets is `dangerous`): treat such a run like a
 dangerous command and ask the human first. Hidden commands (features that are not released) are not listed and
@@ -40,6 +40,8 @@ exit `8`.
 
 - Always pass `-o json`. **Never parse table output**: it is for people and changes without notice.
 - The result goes to stdout. On failure, stdout is empty and a JSON error envelope goes to stderr.
+- `gctl apim` and `gctl am` follow the same error contract (envelope and exit codes) when run with `-o json` or
+  `-o yaml`, or with `GCTL_AGENT` set; a table run without `GCTL_AGENT` prints `Error: ...` and exits `1`.
 - `-q` prints nothing on success; errors still go to stderr.
 - A list prints one page as `{"data": [...], "pagination": {...}, "truncated": false}`; `--all` fetches every page
   into the same envelope. A page is complete only when `pagination.totalCount` equals the number of items: when it

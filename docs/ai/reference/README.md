@@ -23,10 +23,10 @@ Every visible leaf of `gctl ai` and `gctl deploy`, with the metadata that `gctl 
 | Page | Leaves | read | write | dangerous | in gctl-ro |
 |---|---|---|---|---|---|
 | [gctl ai](ai.md) | 10 | 8 | 1 | 1 | 8 |
-| [gctl ai a2a-proxy](ai-a2a-proxy.md) | 11 | 4 | 4 | 3 | 3 |
+| [gctl ai a2a-proxy](ai-a2a-proxy.md) | 12 | 4 | 5 | 3 | 3 |
 | [gctl ai agent](ai-agent.md) | 25 | 10 | 9 | 6 | 10 |
 | [gctl ai api-tool](ai-api-tool.md) | 2 | 1 | 1 | 0 | 1 |
-| [gctl ai application](ai-application.md) | 1 | 1 | 0 | 0 | 1 |
+| [gctl ai application](ai-application.md) | 2 | 1 | 1 | 0 | 1 |
 | [gctl ai approval](ai-approval.md) | 17 | 9 | 5 | 3 | 8 |
 | [gctl ai auth-profile](ai-auth-profile.md) | 8 | 3 | 3 | 2 | 3 |
 | [gctl ai authz](ai-authz.md) | 57 | 26 | 14 | 17 | 25 |
@@ -49,11 +49,11 @@ Every visible leaf of `gctl ai` and `gctl deploy`, with the metadata that `gctl 
 | [gctl ai plugin](ai-plugin.md) | 4 | 4 | 0 | 0 | 4 |
 | [gctl ai portal](ai-portal.md) | 14 | 7 | 4 | 3 | 7 |
 | [gctl ai provider](ai-provider.md) | 8 | 3 | 3 | 2 | 3 |
-| [gctl ai subscription](ai-subscription.md) | 15 | 3 | 7 | 5 | 2 |
+| [gctl ai subscription](ai-subscription.md) | 16 | 3 | 7 | 6 | 2 |
 | [gctl ai workflow-tool](ai-workflow-tool.md) | 7 | 3 | 3 | 1 | 2 |
 | [gctl deploy](deploy.md) | 4 | 4 | 0 | 0 | 4 |
 
-434 leaves: 201 read, 138 write, 95 dangerous.
+437 leaves: 201 read, 140 write, 96 dangerous.
 
 ## Fields
 

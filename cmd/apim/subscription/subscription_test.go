@@ -16,6 +16,7 @@ package subscription
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"gravitee.io/gctl/internal/client"
@@ -93,6 +94,55 @@ func TestCreateSubscription(t *testing.T) {
 		testutil.AssertNoError(t, err)
 		testutil.AssertOutputContains(t, tc.Out, "sub-new")
 		testutil.AssertOutputContains(t, tc.Out, "PENDING")
+
+		// --application, the name gctl ai uses, is the same flag.
+		err = testutil.Execute(newCreateCmd(tc.Factory), "--api", "api-1", "--plan", "plan-1", "--application", "app-1")
+		testutil.AssertNoError(t, err)
+	})
+
+	t.Run("sends --metadata and checks the answer holds it", func(t *testing.T) {
+		var sent map[string]any
+
+		answer := `{"id":"sub-new","status":"ACCEPTED","metadata":{"team":"payments","tier":"gold"}}`
+		fake := &client.FakeClient{
+			PostFunc: func(_ string, body any) ([]byte, error) {
+				raw, _ := json.Marshal(body)
+				_ = json.Unmarshal(raw, &sent)
+
+				return []byte(answer), nil
+			},
+		}
+		tc := testutil.NewFactory(fake)
+		tc.Factory.OutputFormat = "json"
+
+		err := testutil.Execute(newCreateCmd(tc.Factory), "--api", "api-1", "--plan", "plan-1", "--app", "app-1",
+			"--metadata", "team=payments", "--metadata", "tier=gold")
+
+		testutil.AssertNoError(t, err)
+
+		if md, _ := sent["metadata"].(map[string]any); md["team"] != "payments" || md["tier"] != "gold" {
+			t.Fatalf("sent %v", sent)
+		}
+
+		// The printed answer keeps the keys and masks the values.
+		if out := tc.Out.String(); strings.Contains(out, "payments") || !strings.Contains(out, `"team"`) {
+			t.Fatalf("a metadata value was printed: %s", out)
+		}
+
+		// An answer without the metadata fails after the create.
+		answer = `{"id":"sub-new","status":"ACCEPTED"}`
+		err = testutil.Execute(newCreateCmd(tc.Factory), "--api", "api-1", "--plan", "plan-1", "--app", "app-1",
+			"--metadata", "team=payments")
+		testutil.AssertErrorContains(t, err, "was created, but its metadata does not hold team")
+
+		// A bad pair is refused before any call.
+		calls := 0
+		fake.PostFunc = func(string, any) ([]byte, error) { calls++; return []byte(answer), nil }
+		err = testutil.Execute(newCreateCmd(tc.Factory), "--api", "api-1", "--plan", "plan-1", "--app", "app-1",
+			"--metadata", "novalue")
+		if err == nil || calls != 0 {
+			t.Fatalf("bad pair: err %v calls %d", err, calls)
+		}
 	})
 }
 

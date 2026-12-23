@@ -55,6 +55,8 @@ Create a catalog MCP server
 
 Create a catalog MCP server by hand on an existing catalog source: the environment's manual source (sourceKind manual) or an mcp.server source. Nothing contacts the server. Server names are unique in the catalog by their slug (lower case, spaces as dashes), across sources: a taken name exits 6 before any write. Deleting a server held by an mcp.server source deletes that source too. To catalog a server from what it reports, use 'mcp-server import'.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai mcp-server create
 ```
@@ -219,6 +221,8 @@ Import a catalog MCP server entry from a file
 
 Store an MCP server with its tools, prompts and resources from an entry file (the 'mcp-server export' format), without contacting the server. A new entry gets its own catalog source. An entry whose entityId (or, without one, whose name) matches a server stored from an entry REPLACES that server: its tools, prompts and resources become the entry's, and those added or edited here are lost, so that is dangerous (confirm with a token); when the server already holds the entry nothing is sent (status unchanged). An entry that matches a server of another source (an imported or hand-made server) is refused (exit 6). For a Streamable HTTP entry the server checks the lists first (_parse, nothing stored) and the plan shows the warnings count.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai mcp-server import-entry
 ```
@@ -278,6 +282,8 @@ gctl ai mcp-server list --all -o json
 Add an MCP server prompt
 
 Add a prompt to a catalog MCP server. The file holds the prompt definition (or a full request with definition, entityId and metadata); the source and parent ids are taken from the server. A name the server already has is refused (exit 6) before any write: change that prompt with update instead.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-server prompt add <id>
@@ -362,6 +368,8 @@ Update an MCP server prompt
 
 Update a prompt of a catalog MCP server: the file's definition keys are laid over the current definition (GET, merge, PUT). A file that changes nothing sends no request. A key that reads back masked (a schema property named like a credential) must be given in full in the file (exit 2 otherwise), so the mask is never written back. A new name another prompt of the server holds is refused (exit 6) before any write.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai mcp-server prompt update <id> <promptId>
 ```
@@ -422,6 +430,8 @@ gctl ai mcp-server prompts 7b2f467a-0000-4000-8000-000000000001 --all -o json
 Add an MCP server resource
 
 Add a resource to a catalog MCP server. The file holds the resource definition (or a full request with definition, entityId and metadata); the source and parent ids are taken from the server. A uri the server already has is refused (exit 6) before any write: change that resource with update instead.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-server resource add <id>
@@ -505,6 +515,8 @@ gctl ai mcp-server resource get 7b2f467a-0000-4000-8000-000000000001 0f4f2520-00
 Update an MCP server resource
 
 Update a resource of a catalog MCP server: the file's definition keys are laid over the current definition (GET, merge, PUT). A file that changes nothing sends no request. A key that reads back masked (a schema property named like a credential) must be given in full in the file (exit 2 otherwise), so the mask is never written back. A new uri another resource of the server holds is refused (exit 6) before any write.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-server resource update <id> <resourceId>
@@ -632,6 +644,8 @@ Add an MCP server tool
 
 Add a tool to a catalog MCP server. The file holds the tool definition (or a full request with definition, entityId and metadata); the source and parent ids are taken from the server. A name the server already has is refused (exit 6) before any write: change that tool with update instead.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai mcp-server tool add <id>
 ```
@@ -715,6 +729,8 @@ Generate catalog MCP tools from API proxies
 
 Store MCP tools generated from API proxy operations in the catalog. The file is {sources:[{apiId, apiName}], tools:[{apiId, definition, gatewayMapping}]}, as 'gctl ai api-tool generate' returns them; every tool's apiId must be one of the sources. The route is under the server, but AIM does not attach the tools to it: they belong to an apim-api catalog source per API (reused or created), so 'mcp-server tools' does not list them and deleting the server leaves them. The result lists the tool ids (read back from the catalog) and their sources. A tool that already exists makes AIM refuse the whole request (exit 6, nothing stored).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai mcp-server tool import-from-apis <id>
 ```
@@ -745,6 +761,8 @@ gctl ai mcp-server tool import-from-apis 7b2f467a-0000-4000-8000-000000000001 -f
 Update an MCP server tool
 
 Update a tool of a catalog MCP server: the file's definition keys are laid over the current definition (GET, merge, PUT). A file that changes nothing sends no request. A key that reads back masked (a schema property named like a credential) must be given in full in the file (exit 2 otherwise), so the mask is never written back. A new name another tool of the server holds is refused (exit 6) before any write.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-server tool update <id> <toolId>
@@ -806,6 +824,8 @@ gctl ai mcp-server tools 7b2f467a-0000-4000-8000-000000000001 --all -o json
 Update a catalog MCP server
 
 Update a catalog MCP server: the file's definition, extensions and metadata keys are laid over the current ones (GET, merge, PUT). A stored credential reads back masked, so a server that has one must get it again in the file (exit 2 otherwise). A file that changes nothing sends no request. Setting a credential or changing the endpoint or transport is dangerous (confirm with a token): the plan shows the endpoint host before and after. A transport other than http or sse is refused (exit 2) and a name another catalog server answers to is refused (exit 6), before any write; a rename keeps the entityId. Every extensions and metadata key of the file must read back as sent (exit 6 otherwise: AIM drops a key it does not know).
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai mcp-server update <id>

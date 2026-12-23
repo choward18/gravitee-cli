@@ -30,6 +30,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdutil"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/redact"
 	"gravitee.io/gctl/internal/secretout"
 )
@@ -157,6 +158,10 @@ func (o *applyOptions) readDocument() (*domainDocument, error) {
 	normalized, err := json.Marshal(generic)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse %s: %w", o.file, err)
+	}
+
+	if normalized, err = fileref.ResolveJSON(normalized); err != nil {
+		return nil, err
 	}
 
 	var doc domainDocument

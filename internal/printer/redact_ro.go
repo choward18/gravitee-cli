@@ -102,8 +102,16 @@ func (r *ROWriter) Unwrap() io.Writer { return r.w }
 // written to the inner writer may differ from p.
 func (r *ROWriter) Write(p []byte) (int, error) {
 	out := p
-	if !r.rendered && r.active() {
-		out = RedactROText(p)
+	if r.active() {
+		if !r.rendered {
+			out = RedactROText(p)
+		}
+
+		// Values gctl holds as secrets (the context token, a value read
+		// from an @file: reference, a secret it sent) are masked wherever
+		// they appear, whatever their key: a server echoes them back in
+		// fields the rules do not name.
+		out = redact.ScrubKnown(out)
 	}
 
 	if _, err := r.w.Write(out); err != nil {

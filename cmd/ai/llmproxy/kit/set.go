@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -37,6 +38,9 @@ type Section struct {
 	// Normalize maps a -f body (either the GET or the PUT shape) onto the
 	// PUT shape. nil keeps the body.
 	Normalize func(body any) (any, error)
+	// Check refuses a -f body that asks for what the section cannot write
+	// (nil: no check). It sees the stored document and the body as given.
+	Check func(stored, body any) error
 	// Complete fills what the body leaves out from the stored state, so the
 	// PUT never depends on a server default (nil: the body as normalized).
 	Complete func(before, want any) any
@@ -54,6 +58,17 @@ type Section struct {
 	ServerKeys map[string]bool
 	// Notes are added to the plan (and so bound by its confirm token).
 	Notes []string
+	// Status is the result status of a write ("updated" when empty).
+	Status string
+}
+
+// status is the result status of a write: Status, "updated" when empty.
+func (s Section) status() string {
+	if s.Status == "" {
+		return "updated"
+	}
+
+	return s.Status
 }
 
 // SetResult is what a confirmed section write did.
@@ -70,6 +85,10 @@ func RunSet(f *factory.Factory, cmd *cobra.Command, opts aicmd.ConfirmOpts, id s
 	extra []aicmd.PlanItem, after func(fields map[string]any) error) error {
 	raw, before, err := readSection(sec)
 	if err != nil {
+		return err
+	}
+
+	if err = checkBody(sec, raw, body); err != nil {
 		return err
 	}
 
@@ -117,8 +136,22 @@ func RunSet(f *factory.Factory, cmd *cobra.Command, opts aicmd.ConfirmOpts, id s
 			}
 		}
 
-		return Outcome{ID: id, Status: "updated", Fields: fields}, nil
+		return Outcome{ID: id, Status: sec.status(), Fields: fields}, nil
 	})
+}
+
+// checkBody runs the section's Check on the stored document and the body.
+func checkBody(sec Section, raw []byte, body any) error {
+	if sec.Check == nil {
+		return nil
+	}
+
+	stored, err := Decode(raw)
+	if err != nil {
+		return err
+	}
+
+	return sec.Check(stored, body)
 }
 
 // sectionPlan is the plan of a section write: the section's base tier,
@@ -334,6 +367,34 @@ type Step struct {
 	Policy  string
 	Canon   string
 	Enabled bool
+	// Risk says why adding the step is dangerous ("" when it is not).
+	Risk string
+}
+
+// riskyPolicies are the policies whose new step can send request data
+// (credentials included) to another host, run code on the request, or set
+// what later policies take as the caller's identity.
+var riskyPolicies = map[string]string{
+	"http-callout":             "it can send request data, credentials included, to another host",
+	"dynamic-routing":          "it can route the request, credentials included, to another host",
+	"groovy":                   "it runs a script that can read and change the request",
+	"javascript":               "it runs a script that can read and change the request",
+	"policy-assign-attributes": "it sets attributes that later policies can take as the caller's identity",
+}
+
+// stepRisk says why adding a step of policy with configuration is
+// dangerous: a risky policy, or a header transform that touches the
+// Authorization header.
+func stepRisk(policy string, configuration any) string {
+	if r, ok := riskyPolicies[policy]; ok {
+		return r
+	}
+
+	if policy == "transform-headers" && strings.Contains(strings.ToLower(Canonical(configuration)), "authorization") {
+		return "it sets or removes the Authorization header"
+	}
+
+	return ""
 }
 
 // Steps lists the policy steps of flows (V4 flow objects): for every flow
@@ -370,6 +431,7 @@ func Steps(flows any) []Step {
 					Where:   flowName + "/" + phase,
 					Policy:  Str(st, "policy"),
 					Enabled: flowOn && st["enabled"] != false,
+					Risk:    stepRisk(Str(st, "policy"), st["configuration"]),
 					Canon: Canonical(map[string]any{
 						"policy": st["policy"], "configuration": st["configuration"], "condition": st["condition"], "scope": scope,
 					}),
@@ -384,17 +446,23 @@ func Steps(flows any) []Step {
 // RemovedSteps returns a reason for every enabled step of before that has
 // no identical enabled step in after (removed, disabled or changed).
 func RemovedSteps(before, after []Step) []string {
+	return removedReasons(unmatched(after, before))
+}
+
+// unmatched returns the enabled steps of from that have no identical
+// enabled step in in (each step of in matches one step of from).
+func unmatched(in, from []Step) []Step {
 	left := map[string]int{}
 
-	for _, s := range after {
+	for _, s := range in {
 		if s.Enabled {
 			left[s.Canon]++
 		}
 	}
 
-	var reasons []string
+	var out []Step
 
-	for _, s := range before {
+	for _, s := range from {
 		if !s.Enabled {
 			continue
 		}
@@ -405,12 +473,92 @@ func RemovedSteps(before, after []Step) []string {
 			continue
 		}
 
+		out = append(out, s)
+	}
+
+	return out
+}
+
+func removedReasons(steps []Step) []string {
+	reasons := make([]string, 0, len(steps))
+	for _, s := range steps {
 		reasons = append(reasons, fmt.Sprintf("policy step %q in %s is removed, disabled or changed", s.Policy, s.Where))
 	}
 
 	sort.Strings(reasons)
 
 	return reasons
+}
+
+// LimitPolicies are the policies that only limit traffic (they refuse calls
+// over a limit and send nothing anywhere): adding or changing a step of one
+// stays a write in a V4 flows change (EscalateV4Flows). Removing or
+// disabling one is still dangerous.
+var LimitPolicies = map[string]bool{"rate-limit": true, "quota": true, "spike-arrest": true}
+
+// StepChanges are the dangerous step changes of a V4 flows change: every
+// enabled step of before with no identical enabled step in after (removed,
+// disabled or changed), and every enabled step of after with no identical
+// enabled step in before (added, enabled or changed), except the steps of a
+// LimitPolicies policy, whose addition or enabling is a write. Changing a
+// limit step stays dangerous: raising a limit relaxes it.
+func StepChanges(before, after []Step) []string {
+	gone, added := unmatched(after, before), unmatched(before, after)
+
+	var removed, extra []Step
+
+	// A changed limit step counts as the removal of the old one: raising a
+	// limit relaxes it as surely as removing it, so it stays dangerous.
+	removed = append(removed, gone...)
+
+	for _, s := range added {
+		if !LimitPolicies[s.Policy] {
+			extra = append(extra, s)
+		}
+	}
+
+	reasons := removedReasons(removed)
+	for _, s := range extra {
+		reasons = append(reasons, addedReason(s))
+	}
+
+	sort.Strings(reasons[len(removed):])
+
+	return reasons
+}
+
+// AddedRiskySteps returns a reason for every enabled step of after with a
+// Risk that has no identical enabled step in before (added, enabled or
+// changed): a new step of such a policy needs a confirm token.
+func AddedRiskySteps(before, after []Step) []string {
+	var reasons []string
+
+	for _, s := range unmatched(before, after) {
+		if s.Risk != "" {
+			reasons = append(reasons, addedReason(s))
+		}
+	}
+
+	sort.Strings(reasons)
+
+	return reasons
+}
+
+// addedReason is the plan note of a step that is added, enabled or changed.
+func addedReason(s Step) string {
+	if s.Risk == "" {
+		return fmt.Sprintf("policy step %q in %s is added, enabled or changed: it runs on every matching call", s.Policy, s.Where)
+	}
+
+	return fmt.Sprintf("policy step %q in %s is added, enabled or changed: %s", s.Policy, s.Where, s.Risk)
+}
+
+// FlowStepReasons are the step reasons of a flows change: enabled steps
+// removed, disabled or changed, and risky steps added or enabled.
+func FlowStepReasons(before, after any) []string {
+	b, a := Steps(before), Steps(after)
+
+	return append(RemovedSteps(b, a), AddedRiskySteps(b, a)...)
 }
 
 // Prune drops empty values (null, "", [], {}) from objects, recursively, so

@@ -6,9 +6,19 @@
     "dryRun": "client",
     "examples": [
       "gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini",
-      "gctl ai llm-proxy create -f proxy.json --dry-run -o json"
+      "gctl ai llm-proxy create -f proxy.json --dry-run -o json",
+      "gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini --deploy --subscribe team-assistant --key-file ./team-llm-key.txt --dry-run -o json"
     ],
     "flags": [
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "client-id",
+        "required": false,
+        "type": "string",
+        "usage": "With --subscribe on a JWT or OAuth2 plan: the client_id of the application --subscribe creates"
+      },
       {
         "default": "",
         "enum": [],
@@ -81,6 +91,16 @@
         "usage": "Inline provider: request format"
       },
       {
+        "default": "",
+        "enum": [],
+        "escalatesTo": "dangerous",
+        "inherited": false,
+        "name": "key-file",
+        "required": false,
+        "type": "string",
+        "usage": "With --subscribe on an API key plan: write the subscription's API key to this new 0600 file (never printed; dangerous)"
+      },
+      {
         "default": "[]",
         "enum": [],
         "inherited": false,
@@ -118,6 +138,15 @@
         "required": false,
         "type": "string",
         "usage": "Inline provider: name (default \u003cname\u003e-provider)"
+      },
+      {
+        "default": "",
+        "enum": [],
+        "inherited": false,
+        "name": "subscribe",
+        "required": false,
+        "type": "string",
+        "usage": "After the create, subscribe this application (name or id; an unknown name is created) to the new plan"
       },
       {
         "default": "",
@@ -809,23 +838,18 @@
     "dryRun": "none",
     "examples": [
       "gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b",
-      "gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b --section flows -o json"
+      "gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b --section flows -o json",
+      "gctl ai llm-proxy get 9f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b --section providers -o json \u003e providers.json"
     ],
     "flags": [
       {
         "default": "",
-        "enum": [
-          "endpoint-groups",
-          "entrypoints",
-          "flows",
-          "guardrails",
-          "plans"
-        ],
+        "enum": [],
         "inherited": false,
         "name": "section",
         "required": false,
         "type": "string",
-        "usage": "Show one section instead of the proxy"
+        "usage": "Show one section instead of the proxy: providers | endpoint-group:\u003cname\u003e | entrypoints | flows | guardrails | endpoint-groups | plans"
       },
       {
         "default": "",
@@ -1466,6 +1490,7 @@
     "examples": [
       "gctl ai llm-proxy get 9f0a… --section flows -o json \u003e flows.json",
       "gctl ai llm-proxy set 9f0a… --section flows -f flows.json --dry-run -o json",
+      "gctl ai llm-proxy get 9f0a… --section endpoint-group:llm-proxy.team-llm -o json \u003e group.json",
       "gctl ai llm-proxy set 9f0a… --section endpoint-group:llm-proxy.team-llm -f group.json"
     ],
     "flags": [

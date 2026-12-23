@@ -39,6 +39,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
 )
@@ -105,6 +106,11 @@ func ParseDocument(data []byte) (json.RawMessage, error) {
 		return nil, clierr.Usage("the document is neither JSON nor YAML")
 	}
 
+	doc, err := fileref.Resolve(doc)
+	if err != nil {
+		return nil, err
+	}
+
 	out, err := json.Marshal(doc)
 	if err != nil {
 		return nil, clierr.Usage("the document cannot be converted to JSON (YAML maps need string keys)")
@@ -149,6 +155,11 @@ func RejectMasked(raw json.RawMessage, what string) error {
 		return clierr.Usage("the %s is not valid JSON", what)
 	}
 
+	return RejectMaskedValue(doc, what)
+}
+
+// RejectMaskedValue is RejectMasked on a decoded document.
+func RejectMaskedValue(doc any, what string) error {
 	paths := MaskedPaths(doc)
 	if len(paths) == 0 {
 		return nil

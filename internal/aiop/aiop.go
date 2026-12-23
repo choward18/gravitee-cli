@@ -35,6 +35,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
 )
@@ -118,8 +119,13 @@ func ReadJSON(path string, stdin io.Reader) (any, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 
-	if err := dec.Decode(&doc); err != nil {
+	if err = dec.Decode(&doc); err != nil {
 		return nil, clierr.Usage("%q is not valid JSON", clierr.Sanitize(path))
+	}
+
+	doc, err = fileref.Resolve(doc)
+	if err != nil {
+		return nil, err
 	}
 
 	RegisterSecrets(doc)

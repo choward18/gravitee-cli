@@ -79,7 +79,7 @@ func groups(root *cobra.Command) []*cobra.Command {
 // tree size: the 61 base leaves plus 391 area leaves. The tolerance lets owners merge or split a few
 // leaves without editing this file.
 const (
-	treeLeaves    = 452
+	treeLeaves    = 458
 	treeTolerance = 5
 )
 
@@ -121,8 +121,9 @@ func TestTierCounts(t *testing.T) {
 
 	// The max split moved when review fixes moved some reviewed
 	// W leaves to max D (deploy escalations), which shifts W to D without changing the
-	// leaf count. Re-pinned when escalations moved (W 113->105, D 134->142).
-	const maxW, maxD = 105, 142
+	// leaf count. Re-pinned when escalations moved (W 113->105, D 134->142), then when the
+	// flows sections of the MCP and A2A proxies joined (W 105->102, D 142->148).
+	const maxW, maxD = 102, 148
 	if !within(maxTiers[cmdmeta.TierRead], 205) || !within(maxTiers[cmdmeta.TierWrite], maxW) || !within(maxTiers[cmdmeta.TierDangerous], maxD) {
 		t.Errorf("max tier counts = %v, want about read 205, write %d, dangerous %d", maxTiers, maxW, maxD)
 	}

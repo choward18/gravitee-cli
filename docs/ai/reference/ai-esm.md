@@ -110,6 +110,8 @@ Create an ESM connection
 
 Create a Kafka explorer connection from a file ({name, description?, groups?, target{type: CLUSTER|KAFKA_SERVICE|DIRECT_BROKER, …}, security?}). The server saves it without connecting. Pass the SASL secret with --secret-stdin, never in a flag; it is never returned. Names are unique: when a connection with the name exists, a re-run of the same file is status "exists" with nothing sent; other values, or a SASL secret (never readable, so never comparable), are refused (exit 6).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai esm connection create
 ```
@@ -276,6 +278,8 @@ Test an ESM connection without saving it
 
 Test a connection draft ({target, security?}): the server connects to the target and describes the cluster, saving nothing. A write tier, because the server makes an outbound connection.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai esm connection test
 ```
@@ -307,6 +311,8 @@ printf '%s\n' "$SASL_PASSWORD" | gctl ai esm connection test -f draft.json --sec
 Update an ESM connection
 
 Update a connection: the file's top-level fields replace the current ones (GET, merge, PUT). The server never returns the SASL secret and keeps the stored one when the security block is sent back without it; pass --secret-stdin only to replace it. "security": null removes the credentials. The plan is dangerous when a credential is replaced (--secret-stdin, a changed or removed security block) or when the target changes while the connection stores credentials. An unknown field, or a value read back masked, is refused before any change (exit 2). Nothing is sent when the merge changes nothing.
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai esm connection update <id>
@@ -402,6 +408,8 @@ Add an ESM connection group
 
 Give a group a role on a connection. Body: {"groupId": "&lt;id&gt;", "roleName": "USER"}.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai esm group add <connectionId>
 ```
@@ -491,6 +499,8 @@ Update an ESM connection group
 
 Update an ESM connection group: change its role. Body: {"roleName": "USER"|"OWNER"}. The plan is bound to the listed entry, so a confirm token no longer matches once its roles change.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai esm group update <connectionId> <groupId>
 ```
@@ -521,6 +531,8 @@ echo '{"roleName":"USER"}' | gctl ai esm group update <connectionId> <id> -f -
 Add an ESM connection member
 
 Give a user a role on a connection. Body: {"userId": "&lt;id&gt;", "roleName": "USER"} (or "externalReference").
+
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
 
 ```text
 gctl ai esm member add <connectionId>
@@ -611,6 +623,8 @@ Transfer the ownership of an ESM connection
 
 Hand the primary-owner role to another user. Body: {"userId": "&lt;id&gt;", "currentPrimaryOwnerNewRole": "USER"|"OWNER"} (or "externalReference"; the server's default new role is USER). The user need not be a member yet. Dangerous: you may lose control of it. A transfer to the current primary owner sends nothing (status unchanged).
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai esm member transfer-ownership <connectionId>
 ```
@@ -642,6 +656,8 @@ Update an ESM connection member
 
 Update an ESM connection member: change its role. Body: {"roleName": "USER"|"OWNER"}. The plan is bound to the listed entry, so a confirm token no longer matches once its roles change.
 
+A string value "@file:&lt;path&gt;" in the body is replaced by that file's content (a secret: never printed; an owner-only (chmod 600) regular UTF-8 file of at most 64 KiB below the current directory, no symlink, no hidden or ".." segment).
+
 ```text
 gctl ai esm member update <connectionId> <memberId>
 ```
@@ -671,8 +687,8 @@ echo '{"roleName":"USER"}' | gctl ai esm member update <connectionId> <id> -f -
 
 Browse the messages of a Kafka topic
 
-Read at most 100 messages of a topic through an ESM connection, without a consumer group. Keys, values and headers are third-party data: secret patterns in them are redacted, other content is not. Not available in gctl-ro: it bulk-reads message payloads.  
-  
+Read at most 100 messages of a topic through an ESM connection, without a consumer group. Keys, values and headers are third-party data: secret patterns in them are redacted, other content is not. Not available in gctl-ro: it bulk-reads message payloads.
+
 How the server reads (4.14.3): it starts every partition (or only --partition) at --offset-mode (NEWEST: --limit messages before the end, OLDEST: the start, SPECIFIC: --offset, TIMESTAMP: the first message at or after --offset ms), reads at most --limit messages from each, then applies --key-filter and --value-filter (case-insensitive contains) to what it read, so a filter searches that window only, not the whole topic. JSON keeps the server's totalFetched (messages read before the filters). With several partitions it keeps the first --limit messages it reads, in partition order: those are not the newest (or oldest) overall, and gctl warns on stderr when messages were left out; --partition gives an exact window. A SPECIFIC offset past the end of a partition makes the server read that partition from its oldest message (gctl warns). A topic the cluster does not have is exit 5.
 
 ```text

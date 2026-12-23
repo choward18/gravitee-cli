@@ -97,12 +97,23 @@ func checkID(name, id string) error {
 // Result is the explanation of one request. Every field is on an allow-list:
 // no headers, bodies, entrypoint request, payload or approval data.
 type Result struct {
-	ID          string   `json:"id"`
-	MatchedBy   string   `json:"matchedBy"`
+	ID        string `json:"id"`
+	MatchedBy string `json:"matchedBy"`
+	// Matches is the number of request logs the id matched, when more than
+	// one (a transaction id shared by several requests): the newest is
+	// explained, OtherRequestIDs lists the others (at most maxOthers).
+	Matches         int      `json:"matches,omitempty"`
+	OtherRequestIDs []string `json:"otherRequestIds,omitempty"`
+	// Source is "decisions" when no request log exists (an A2A proxy
+	// request on 4.14) and the result comes from the decision records.
+	Source      string   `json:"source,omitempty"`
 	Log         Log      `json:"log"`
 	Authz       Authz    `json:"authz"`
 	LikelyCause Cause    `json:"likelyCause"`
 	Next        []string `json:"next"`
+	// subCause is the subscription cause found by run, which replaces a
+	// plan-unresolvable or unknown cause.
+	subCause *Cause
 }
 
 // Log is the allow-listed part of a v2 connection log.
@@ -191,10 +202,18 @@ func NewCommands(f *factory.Factory) []*cobra.Command {
 			"then GET logs/decisions/{eventId}). The result holds the API, plan, application, status, error key and " +
 			"component, warnings, MCP method and endpoint (no userinfo or query), the decisions (decision, matched " +
 			"rules, reasons, PDP, policy generation), a likely cause from a fixed table, and read-only next commands. " +
+			"When a credential was refused (401 or 403, GATEWAY_PLAN_UNRESOLVABLE or an API key error), it reads the " +
+			"current status of the subscriptions of the API (GET {V2}/apis/{id}/subscriptions, never the API keys): " +
+			"those of the application when the log names it, else those of the plan the key was refused for; a PAUSED " +
+			"or CLOSED one becomes the likely cause (SUBSCRIPTION_PAUSED, SUBSCRIPTION_CLOSED) with its id. A revoked " +
+			"or expired key of an active subscription is logged like an unknown key and is not told apart. " +
 			"Headers, bodies, the subject and approval data are never part of it. Limits: verified on self-hosted " +
 			"4.14.3 only (SaaS not verified); A2A proxy requests are not in the environment log search on 4.14.3; " +
 			"approval state is not joined; EL condition and plan-selection failures are not recorded in warnings on " +
-			"4.14, so a fail-open condition shows as a success with no error. An id with no log within --wait exits 5.",
+			"4.14, so a fail-open condition shows as a success with no error. When several requests share a transaction " +
+			"id, the newest is explained and matches/otherRequestIds name the others (explain each by its request id). " +
+			"An id with no request log (an A2A proxy request) is explained from its decision records (source: " +
+			"decisions) when it has any; an id with neither within --wait exits 5.",
 		Example: "  gctl ai explain <transactionId>\n" +
 			"  gctl ai explain <requestId> --api <apiId> --wait 30s -o json",
 		Args: aicmd.ExactArgs("transactionId|requestId"),
@@ -245,19 +264,45 @@ func run(f *factory.Factory, o *options, id string) error {
 
 	deadline := now().Add(o.wait)
 
-	raw, matched, err := findLog(svc, id, o.api, deadline, o.wait)
+	hit, err := findLog(svc, id, o.api, deadline, o.wait)
+	if err != nil && clierr.Classify(err).Code == clierr.CodeNotFound {
+		// No request log: an A2A proxy request is not in the environment
+		// log search on 4.14, but its decisions are in the Gamma one.
+		res, found, ferr := fromDecisions(svc, id, o.api)
+		if ferr != nil || !found {
+			return err
+		}
+
+		return printResult(f, p, res)
+	}
+
 	if err != nil {
 		return err
 	}
 
-	res := Result{ID: id, MatchedBy: matched, Log: toLog(raw)}
+	res := Result{ID: id, MatchedBy: hit.by, Log: toLog(hit.item)}
+	if hit.total > 1 {
+		res.Matches, res.OtherRequestIDs = hit.total, hit.others
+	}
 
 	res.Authz, err = findDecisions(svc, res.Log, deadline)
 	if err != nil {
 		return err
 	}
 
+	if c := likelyCause(res.Log, res.Authz).Code; c == CausePlanUnresolvable || c == CauseUnknown {
+		res.subCause = subscriptionCause(svc, hit.item, res.Log)
+	}
+
+	return printResult(f, p, res)
+}
+
+func printResult(f *factory.Factory, p *aicmd.Printer, res Result) error {
 	res.LikelyCause = likelyCause(res.Log, res.Authz)
+	if res.subCause != nil {
+		res.LikelyCause = *res.subCause
+	}
+
 	res.Next = nextCommands(rootName(f), res)
 
 	if aicmd.IsStructured(p.Format()) {
@@ -265,6 +310,73 @@ func run(f *factory.Factory, o *options, id string) error {
 	}
 
 	return printText(f, res)
+}
+
+// maxOthers caps the other request ids listed for a shared transaction id.
+const maxOthers = 10
+
+// logHit is the newest request log an id matched, how it matched, and the
+// other requests of the same id.
+type logHit struct {
+	item   map[string]any
+	by     string
+	total  int
+	others []string
+}
+
+// fromDecisions explains an id that has no request log from its
+// AUTHZ_DECISION records (REQUEST_ID, then TRANSACTION_ID). found is false
+// when there is none; a search the server refuses counts as none.
+func fromDecisions(svc gamma.Service, id, api string) (Result, bool, error) {
+	for _, by := range []string{MatchRequestID, MatchTransactionID} {
+		filters := []map[string]any{
+			{"name": "RECORD_TYPE", "operator": "EQ", "value": "AUTHZ_DECISION"},
+			{"name": by, "operator": "EQ", "value": id},
+		}
+
+		if api != "" {
+			filters = append(filters, map[string]any{"name": "API", "operator": "EQ", "value": api})
+		}
+
+		t := now().UTC()
+
+		data, err := svc.SearchLogsFirstPage(map[string]any{"timeRange": window(t.Add(-Lookback), t.Add(time.Minute)), "filters": filters})
+		if err != nil {
+			if c := clierr.Classify(err); c != nil && c.Code == clierr.CodeInvalid {
+				continue // the server does not take this filter
+			}
+
+			return Result{}, false, err
+		}
+
+		items, _, err := decodePage(data)
+		if err != nil {
+			return Result{}, false, err
+		}
+
+		if len(items) == 0 {
+			continue
+		}
+
+		l := toLog(items[0])
+		if ms, ok := items[0]["timestampEpochMs"].(json.Number); ok {
+			if v, perr := ms.Int64(); perr == nil {
+				l.Timestamp = time.UnixMilli(v).UTC().Format(time.RFC3339Nano)
+			}
+		}
+
+		a, err := searchDecisions(svc, l)
+		if err != nil {
+			return Result{}, false, err
+		}
+
+		a.Note = "no request log: the result comes from the authorization decision records only (A2A proxy " +
+			"requests are not in the environment log search on 4.14)"
+
+		return Result{ID: id, MatchedBy: "AUTHZ_DECISION." + by, Source: "decisions", Log: l, Authz: a}, true, nil
+	}
+
+	return Result{}, false, nil
 }
 
 // rootName is the binary the next commands name: gctl or gctl-ro.
@@ -278,27 +390,29 @@ func rootName(f *factory.Factory) string {
 
 // findLog searches the v2 environment logs by transaction id, then by
 // request id, until one answers or the deadline passes.
-func findLog(svc gamma.Service, id, api string, deadline time.Time, wait time.Duration) (map[string]any, string, error) {
+func findLog(svc gamma.Service, id, api string, deadline time.Time, wait time.Duration) (logHit, error) {
 	for {
 		for _, by := range []string{MatchTransactionID, MatchRequestID} {
 			hit, err := searchLog(svc, id, api, by)
-			if err != nil || hit != nil {
-				return hit, by, err
+			if err != nil || hit.item != nil {
+				return hit, err
 			}
 		}
 
 		left := deadline.Sub(now())
 		if left <= 0 {
-			return nil, "", clierr.NotFound("no log found within %s; indexing can lag, or logging may be disabled on the API", wait).
-				WithHint("retry with a longer --wait (at most 60s); A2A proxy requests are not in the environment log " +
-					"search on 4.14.3, and logs older than 30 days are not searched")
+			return logHit{}, clierr.NotFound("no log found within %s; indexing can lag, or logging may be disabled on the API", wait).
+				WithHint("retry with a longer --wait (at most 60s); logs older than 30 days are not searched")
 		}
 
 		sleep(min(PollInterval, left))
 	}
 }
 
-func searchLog(svc gamma.Service, id, api, by string) (map[string]any, error) {
+// searchLog returns the newest log the id matches by the filter, the
+// number of matches and the request ids of the others (a transaction id
+// can be shared by several requests).
+func searchLog(svc gamma.Service, id, api, by string) (logHit, error) {
 	t := now().UTC()
 	filters := []map[string]any{{"name": by, "operator": "EQ", "value": id}}
 
@@ -310,15 +424,23 @@ func searchLog(svc gamma.Service, id, api, by string) (map[string]any, error) {
 
 	data, err := svc.SearchEnvLogs(body)
 	if err != nil {
-		return nil, err
+		return logHit{}, err
 	}
 
-	items, _, err := decodePage(data)
+	items, total, err := decodePage(data)
 	if err != nil || len(items) == 0 {
-		return nil, err
+		return logHit{}, err
 	}
 
-	return items[0], nil
+	hit := logHit{item: items[0], by: by, total: total}
+
+	for _, it := range items[1:] {
+		if r := clean(it["requestId"]); ValidID(r) && len(hit.others) < maxOthers {
+			hit.others = append(hit.others, r)
+		}
+	}
+
+	return hit, nil
 }
 
 func window(from, to time.Time) map[string]string {
@@ -610,6 +732,10 @@ func nextCommands(bin string, r Result) []string {
 		}
 	}
 
+	if s := r.LikelyCause.Subscription; s != nil && ValidID(s.ID) {
+		next = append(next, bin+" apim subscription get "+s.ID+" --api "+api)
+	}
+
 	return append(next, bin+" ai doctor --api "+api)
 }
 
@@ -636,6 +762,15 @@ func printText(f *factory.Factory, r Result) error {
 
 	l := r.Log
 	row("ID", r.ID+" (matched by "+r.MatchedBy+")")
+
+	if r.Matches > 1 {
+		row("MATCHES", fmt.Sprintf("%d requests share this id; the newest is explained; others: %s", r.Matches,
+			strings.Join(r.OtherRequestIDs, ", ")))
+	}
+
+	if r.Source == "decisions" {
+		row("SOURCE", "decision records only (no request log for this id)")
+	}
 	row("API", strings.TrimSpace(l.APIName+" ("+l.APIID+") "+l.APIType))
 	row("STATUS", fmt.Sprint(l.Status))
 	row("PLAN", ref(l.Plan))
@@ -676,6 +811,7 @@ func printText(f *factory.Factory, r Result) error {
 	}
 
 	row("LIKELY CAUSE", r.LikelyCause.Text)
+	row("SUBSCRIPTION", subscriptionLine(r.LikelyCause.Subscription))
 
 	for _, n := range r.Next {
 		row("NEXT", n)
@@ -684,4 +820,22 @@ func printText(f *factory.Factory, r Result) error {
 	_, err := f.IOStreams.Out.Write([]byte(b.String()))
 
 	return err
+}
+
+// subscriptionLine is the text row of a subscription cause ("" for none).
+func subscriptionLine(s *Subscription) string {
+	if s == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("%s %s (plan %s, application %s; matched by %s)", s.ID, s.Status, orDash(s.PlanID),
+		orDash(s.ApplicationID), s.MatchedBy)
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+
+	return s
 }

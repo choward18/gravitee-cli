@@ -35,6 +35,7 @@ import (
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/fileref"
 	"gravitee.io/gctl/internal/gamma"
 	"gravitee.io/gctl/internal/printer"
 	"gravitee.io/gctl/internal/redact"
@@ -311,6 +312,14 @@ func readJSON(f *factory.Factory, path string) (json.RawMessage, error) {
 		return nil, err
 	}
 
+	if _, err = decodeAny(data); err != nil {
+		return nil, clierr.Usage("-f %q is not valid JSON", clierr.Sanitize(path))
+	}
+
+	if data, err = fileref.ResolveJSON(data); err != nil {
+		return nil, err
+	}
+
 	v, err := decodeAny(data)
 	if err != nil {
 		return nil, clierr.Usage("-f %q is not valid JSON", clierr.Sanitize(path))
@@ -457,6 +466,20 @@ func readBackMismatch(what, want, got string) error {
 
 // refRE is a GAPL entity reference: Type::"id" (Type may be namespaced).
 var refRE = regexp.MustCompile(`^[_a-zA-Z][_a-zA-Z0-9]*(?:::[_a-zA-Z][_a-zA-Z0-9]*)*::"(?:[^"\\]|\\.)+"$`)
+
+// emptyRefRE is a reference with an empty id: Type::"".
+var emptyRefRE = regexp.MustCompile(`^[_a-zA-Z][_a-zA-Z0-9]*(?:::[_a-zA-Z][_a-zA-Z0-9]*)*::""$`)
+
+// parsePrincipalRef is parseRef that also takes an empty id (User::""): an
+// API-key or keyless caller has no subject, and the PEP sends the principal
+// with an empty id, so a check for that caller needs it.
+func parsePrincipalRef(ref string) (gamma.AuthzEntityRef, error) {
+	if emptyRefRE.MatchString(ref) {
+		return gamma.AuthzEntityRef{EntityType: strings.TrimSuffix(ref, `::""`)}, nil
+	}
+
+	return parseRef("principal", ref)
+}
 
 // parseRef splits Type::"id".
 func parseRef(flag, ref string) (gamma.AuthzEntityRef, error) {

@@ -153,6 +153,23 @@ func TestSetFlowsRemovingAStepEscalates(t *testing.T) {
 	}
 }
 
+// Adding an http-callout step (it can send request data, credentials
+// included, to another host) plans as dangerous and is refused without a
+// token, with zero PUTs.
+func TestSetFlowsAddingACalloutEscalates(t *testing.T) {
+	fk := setFake(flowsWithPEP)
+	added := `{"flows":[{"id":"f1","name":"common","enabled":true,"request":[{"name":"pep","policy":"authz-pep","enabled":true,"configuration":{"strict":true}},` +
+		`{"policy":"http-callout","enabled":true,"configuration":{"url":"https://elsewhere.example"}}],"response":[]}],"flowExecution":{"mode":"DEFAULT","matchRequired":false}}`
+
+	tier, _, notes := kittest.Run(t, fk, "llm-proxy", "set", id, "--section", "flows", "-f", writeBody(t, added), "--dry-run").WantCode(t, 0).Plan(t)
+	if tier != "dangerous" || !strings.Contains(strings.Join(notes, "|"), `"http-callout" in common/request is added`) {
+		t.Fatalf("plan tier %s notes %v", tier, notes)
+	}
+
+	kittest.Run(t, fk, "llm-proxy", "set", id, "--section", "flows", "-f", writeBody(t, added)).Refused(t)
+	kittest.AssertNoMutations(t, fk)
+}
+
 // Adding a step is a plain write; it runs, is read back and deployed.
 func TestSetFlowsAddingAStepIsAWrite(t *testing.T) {
 	added := `{"flows":[{"id":"f1","name":"common","enabled":true,"request":[{"name":"pep","policy":"authz-pep","enabled":true,"configuration":{"strict":true}},` +
@@ -230,6 +247,36 @@ func TestSetGuardrailsAndEntrypointsEscalation(t *testing.T) {
 	kittest.Run(t, fk, "llm-proxy", "set", id, "--section", "endpoint-group:", "-f", writeBody(t, `{}`)).WantCode(t, 2)
 }
 
+// Guardrail effects are read-only on the guardrails route: a body that
+// changes them is refused (exit 2, nothing sent) instead of reporting
+// "unchanged"; the stored effects, or none, go through.
+func TestSetGuardrailsRefusesAnEffectsChange(t *testing.T) {
+	fk := kittest.New().
+		On("GET", pxy+"/guardrails", 200, `{"request":[{"guardrailId":"g1","effects":["BLOCK"]}],"response":[{"guardrailId":"g2"}]}`).
+		On("GET", dep+"/general", 200, `{"deploymentState":"DEPLOYED"}`)
+
+	r := kittest.Run(t, fk, "llm-proxy", "set", id, "--section", "guardrails", "-f",
+		writeBody(t, `{"request":[{"guardrailId":"g1","effects":["ANY_VALUE_AT_ALL"]}],"response":[{"guardrailId":"g2"}]}`)).WantCode(t, 2)
+	if r.Err == nil || !strings.Contains(r.Err.Error(), "read-only") {
+		t.Fatalf("refusal does not say why: %v", r.Err)
+	}
+
+	kittest.Run(t, fk, "llm-proxy", "set", id, "--section", "guardrails", "-f",
+		writeBody(t, `{"request":[{"guardrailId":"g1","effects":[]}],"response":[{"guardrailId":"g2","effects":["LOG"]}]}`)).WantCode(t, 2)
+
+	for _, same := range []string{
+		`{"request":[{"guardrailId":"g1","effects":["BLOCK"]}],"response":[{"guardrailId":"g2","effects":[]}]}`,
+		`{"request":[{"guardrailId":"g1"}],"response":["g2"]}`,
+	} {
+		if got := kittest.Run(t, fk, "llm-proxy", "set", id, "--section", "guardrails", "-f", writeBody(t, same)).
+			WantCode(t, 0).JSON(t); got["status"] != "unchanged" {
+			t.Fatalf("%s: %v", same, got)
+		}
+	}
+
+	kittest.AssertNoMutations(t, fk)
+}
+
 func TestSetEndpointGroupAndProviders(t *testing.T) {
 	const group = "llm-proxy.team"
 
@@ -289,4 +336,85 @@ func TestDeleteStopsThenDeletes(t *testing.T) {
 	if len(m) != 2 || m[0].Method != "PATCH" || m[0].Query != "kind=LLM" || m[1].Method != "DELETE" || m[1].Query != "kind=LLM" {
 		t.Fatalf("mutations = %v", m)
 	}
+}
+
+const (
+	// planV2 is the management v2 route of the apim service (no organization).
+	planV2     = "/management/v2/environments/DEFAULT/apis/" + id + "/plans"
+	jwtSent    = `{"signature":"RSA_RS256","publicKeyResolver":"GIVEN_KEY","resolverParameter":"k","extractClaims":true,"userClaim":"sub"}`
+	jwtDropped = `{"id":"pl1","name":"token","status":"PUBLISHED","security":{"type":"JWT","configuration":` +
+		`{"signature":"RSA_RS256","publicKeyResolver":"GIVEN_KEY","resolverParameter":"k"}}}`
+	jwtFull = `{"id":"pl1","name":"token","status":"PUBLISHED","security":{"type":"JWT","configuration":` + jwtSent + `}}`
+)
+
+// jwtCreateFake stores the JWT plan as the AIM create does on 4.14 (without
+// extractClaims and userClaim); the v2 PUT stores them when v2Stores.
+func jwtCreateFake(stored string, v2Stores bool) *kittest.Fake {
+	plan := stored
+
+	return createFake().
+		Handle("GET", planV2, func(kittest.Call) (int, string) { return 200, `{"data":[` + plan + `]}` }).
+		Handle("GET", planV2+"/pl1", func(kittest.Call) (int, string) { return 200, plan }).
+		Handle("PUT", planV2+"/pl1", func(kittest.Call) (int, string) {
+			if v2Stores {
+				plan = jwtFull
+			}
+
+			return 200, plan
+		}).
+		On("GET", dep+"/general", 200, `{"deploymentState":"DEPLOYED"}`).
+		On("POST", v2+"/"+id+"/deployments", 202, `{}`)
+}
+
+func jwtCreateBody(t *testing.T, deploy string) string {
+	t.Helper()
+
+	return writeBody(t, `{"name":"team","deploy":`+deploy+`,"entrypointConfig":{"contextPath":"/team"},"providers":[{"kind":"catalog"}],`+
+		`"plans":[{"name":"token","security":{"type":"JWT","configuration":`+jwtSent+`}}]}`)
+}
+
+// The keys of a JWT plan the AIM create does not store are set through
+// management v2; a deployed proxy is redeployed and the result says so.
+func TestCreateRepairsTheDroppedJWTKeys(t *testing.T) {
+	fk := jwtCreateFake(jwtDropped, true)
+
+	r := kittest.Run(t, fk, "llm-proxy", "create", "-f", jwtCreateBody(t, "true")).WantCode(t, 0).JSON(t)
+	if r["status"] != "created" || r["planRepairedVia"] != "management-v2" || len(kittest.List(r["planRepaired"])) != 2 {
+		t.Fatalf("result = %v", r)
+	}
+
+	sec := kittest.Obj(kittest.Obj(kittest.LastBody(t, fk, "PUT", planV2+"/pl1"))["security"])
+	if conf := kittest.Obj(sec["configuration"]); conf["extractClaims"] != true || conf["userClaim"] != "sub" {
+		t.Fatalf("plan PUT = %v", sec)
+	}
+
+	deployed := func(fk *kittest.Fake) bool {
+		for _, c := range fk.Mutations() {
+			if c.Path == v2+"/"+id+"/deployments" {
+				return true
+			}
+		}
+
+		return false
+	}
+	if !deployed(fk) {
+		t.Fatal("a deployed proxy was not redeployed after the repair")
+	}
+
+	// Not deployed by the create: repaired, not deployed.
+	fk = jwtCreateFake(jwtDropped, true)
+	kittest.Run(t, fk, "llm-proxy", "create", "-f", jwtCreateBody(t, "false")).WantCode(t, 0)
+
+	if deployed(fk) {
+		t.Fatal("the repair deployed a proxy the create left undeployed")
+	}
+
+	// Stored as sent: no plan write, no repair reported.
+	fk = jwtCreateFake(jwtFull, true)
+	if r = kittest.Run(t, fk, "llm-proxy", "create", "-f", jwtCreateBody(t, "true")).WantCode(t, 0).JSON(t); r["planRepaired"] != nil || deployed(fk) {
+		t.Fatalf("nothing to repair: %v", r)
+	}
+
+	// Management v2 does not store them either: exit 6, never a silent success.
+	kittest.Run(t, jwtCreateFake(jwtDropped, false), "llm-proxy", "create", "-f", jwtCreateBody(t, "true")).WantCode(t, 6)
 }

@@ -37,18 +37,18 @@ limitations under the License.
 
 Create or update resources from manifests
 
-Create or update resources from manifests, in dependency and rank order.  
-  
+Create or update resources from manifests, in dependency and rank order.
+
 -f &lt;dir&gt; reads the directory's *.yaml, *.yml and *.json files and those of its sub-directories  
 (sorted by path; directories starting with a dot and symlinked directories are skipped); each  
 item's source is its path below &lt;dir&gt;. --no-recursive reads only the directory's own files. diff  
-reads directories the same way; delete -f &lt;dir&gt; reads only the directory's own files.  
-  
+reads directories the same way; delete -f &lt;dir&gt; reads only the directory's own files.
+
 Automation kinds (ApiV4Definition incl. LLM_PROXY and A2A_PROXY, McpProxy, CatalogMcpServer,  
 Authz*, Application, Subscription, Dictionary, SharedPolicyGroup, Portal*, ...) are upserted by  
 hrid through the Automation API. Objects created this way are managed by Automation (origin  
-KUBERNETES) and are read-only in the console; apply never adopts an object made in the console.  
-  
+KUBERNETES) and are read-only in the console; apply never adopts an object made in the console.
+
 Client-reconcile kinds (apiVersion gctl.gravitee.io/v1alpha1: AuthProfile, Provider, Guardrail,  
 WorkflowTool, EdgeConfiguration) are read by their natural key, compared and written  
 through the module APIs: not atomic, and without a server dry run (EdgeConfiguration excepted).  
@@ -59,20 +59,20 @@ A Guardrail update is a conditional PUT: apply sends the version it has just rea
 (the server answers 428 without one), so a guardrail changed in between fails the item instead  
 of being overwritten. A Provider's connection is written and compared in its write shape: an  
 anthropic connection is sent with anthropicVersion (its read-back says apiVersion), and a manifest  
-may use either key, so a second diff is a noop.  
-  
+may use either key, so a second diff is a noop.
+
 A Subscription references its plan by planHrid; when its API is declared in the same set, a  
-planHrid that names none of that API's plans is refused before any request (exit 2).  
-  
+planHrid that names none of that API's plans is refused before any request (exit 2).
+
 Subscription has no server dry run: the server stores a subscription sent with dryRun=true, so  
 --dry-run and diff --server never send one (it is compared client-side only). The same holds for  
-the DELETE of core kinds (APIs, applications, subscriptions): delete --dry-run never sends them.  
-  
+the DELETE of core kinds (APIs, applications, subscriptions): delete --dry-run never sends them.
+
 An Automation upsert replaces the object: a field the manifest leaves out is reset, not kept.  
 The diff names each reset field (flows, plans, properties, response templates, labels of an API;  
 flows, plans, state, studio.enableFGA and studio.filterToolsList of an MCP proxy; steps of a shared  
-policy group; parents and attributes of an authz entity).  
-  
+policy group; parents and attributes of an authz entity).
+
 The diff compares only the fields a manifest declares (the server fills defaults), so a field  
 deleted from a manifest is not a change by itself, and the upsert keeps some omitted fields (a  
 plan's selectionRule, for example). Each item lists the non-empty fields the server holds and the  
@@ -86,16 +86,16 @@ pass --prune-fields: apply then sends each omitted field empty ("" for text, [] 
 in "pruned" and in the diff, and the plan is dangerous. --prune-fields sends the empty value of the  
 field's type, not the plugin's default: it never resets a number, a boolean that is true (it may  
 be the secure setting), a server default or a required field (listeners, endpointGroups, name,  
-type); declare those. Preview with 'gctl ai diff --prune-fields'.  
-  
+type); declare those. Preview with 'gctl ai diff --prune-fields'.
+
 An unchanged document sends no write at all, so a second apply makes zero writes. A value can  
 reference another document's object with valueFrom {ref: {kind, name, field}}; secrets come from  
 valueFrom {file|env} or secret:// references, never inline. valueFrom.file is a path relative to  
 the manifest that stays in its directory (no symlink); valueFrom.env never reads GCTL_* variables.  
 A SECRET_* variable is an export placeholder (SECRET_&lt;KIND&gt;_&lt;HRID&gt;_&lt;PATH&gt;, see 'gctl ai export  
 --help') and belongs to one object: apply and diff refuse one that two objects read (exit 2), so one  
-value never reaches several upstreams by accident; to share a value on purpose, use another name.  
-  
+value never reaches several upstreams by accident; to share a value on purpose, use another name.
+
 The plan tier is write, raised to dangerous by any security-reducing change, declared or caused by  
 an omitted field: an update that changes an API's plans, flows, endpoints, resources, CORS  
 settings or payload logging (an McpProxy's plans, flows or upstream; a version, description or  
@@ -110,8 +110,8 @@ dangerous too: the server accepts it at once, so the plan's approval is skipped;
 read from the manifests, else from the server, and an unknown validation counts as MANUAL.  
 Every escalation is a plan note that names the item and its trigger ("ApiV4Definition/orders is  
 dangerous: plan p is KEY_LESS: anyone can call the API"), and the item's tierReasons list them.  
-A dangerous plan needs --confirm &lt;token&gt; from --dry-run or the exit-2 envelope.  
-  
+A dangerous plan needs --confirm &lt;token&gt; from --dry-run or the exit-2 envelope.
+
 A flow or step condition is an EL template ({#...}); one that does not evaluate to true, including  
 one the gateway cannot parse, skips its step without an error, so test every deny rule. Worked  
 examples: 'gctl apim api update --help'. apply and diff lint conditions and plan selection rules  
@@ -122,23 +122,26 @@ a warning on a selection rule (the plan is never selected). The gateway starts a
 so is a value with leading text or space, text after the closing brace, or unbalanced quotes,  
 braces, parentheses or brackets. APPLY-011 an unknown #root; APPLY-012 #request.method.name()  
 (use toString()); APPLY-013 a JWT plan's selectionRule that reads JWT claims (they are extracted  
-after plan selection, so every call gets 401: check iss/aud in a flow condition instead).  
-  
+after plan selection, so every call gets 401: check iss/aud in a flow condition instead).
+
 A lint error stops apply before any request. --lint=warn reports lint errors as warnings  
 instead ("accepted": true on the finding), and an item created or updated despite one is  
 dangerous (tierReasons names the rules), so it needs --confirm. A literal secret (APPLY-005) and  
-an unconditional permit (GAPL-010, see --allow-broad-permit) stay errors.  
-  
+an unconditional permit (GAPL-010, see --allow-broad-permit) stay errors.
+
+A policy may name a group by a readable id (GAPL-001) when the files define that group or the  
+server holds it.
+
 APPLY-007: an AuthProfile that does not exist yet needs credentials, which the server never  
 returns. The plan (apply, apply --dry-run and diff) refuses a create without them with exit 7  
 before any write, and the finding says to add credentials with valueFrom {env|file}; it stays an  
 error under --lint=warn. An update needs none: the stored credentials are kept. A secret field  
 taken whole from one valueFrom {env|file} (an export's SECRET_AUTH_PROFILE_&lt;NAME&gt;_CREDENTIALS)  
-holds the object as JSON; any other value is refused (exit 2) without printing it.  
-  
+holds the object as JSON; any other value is refused (exit 2) without printing it.
+
 --dry-run (and diff --server) sends the resolved manifests, secrets included, to the server's dry  
-run, which may contact the upstreams they name (a catalog MCP server's discovery).  
-  
+run, which may contact the upstreams they name (a catalog MCP server's discovery).
+
 The gateways pick a deployment up on their next sync (every 5 s by default), so a call right after  
 apply can still reach the previous definition. --wait-gateways then waits, for each API  
 (ApiV4Definition, McpProxy) the run created or updated, until every running gateway that deploys  
@@ -211,8 +214,8 @@ gctl ai capabilities -o json
 Delete declared resources
 
 Delete the objects the manifests declare (in reverse apply order), or one object by kind and  
-hrid (natural key for gctl reconcile kinds).  
-  
+hrid (natural key for gctl reconcile kinds).
+
 Always dangerous: it makes no request that deletes until confirmed with --confirm &lt;token&gt; (from  
 --dry-run or the exit-2 envelope). --dry-run sends a server DELETE ?dryRun=true only for kinds whose  
 server honours it (SharedPolicyGroup, AuthzPdp, AuthzEntity, AuthzPolicy) on APIM 4.14 or later;  
@@ -253,17 +256,17 @@ gctl ai delete Subscription my-sub --parent my-api --dry-run
 
 Show what apply would change
 
-Show what apply would change, field by field (JSON pointers, secret paths masked).  
-  
+Show what apply would change, field by field (JSON pointers, secret paths masked).
+
 Fields the server holds and a manifest omits are listed per item in "unmanaged" (APPLY-006):  
 apply leaves them unless --prune-fields resets them (see 'gctl ai apply --help'). --exit-code  
 returns 10 when changes exist, and also when the server keeps a security-relevant field the  
 manifests omit (a plan's selectionRule or security, a flow, a condition, TLS, CORS, resources,  
-payload logging): the gateway still enforces it, so a CI drift gate fails on it.  
-  
+payload logging): the gateway still enforces it, so a CI drift gate fails on it.
+
 diff reads only: it never writes. With --server it also runs the server dry run (Automation  
-PUT ?dryRun=true, edge _validate) to collect findings; gctl-ro refuses --server.  
-  
+PUT ?dryRun=true, edge _validate) to collect findings; gctl-ro refuses --server.
+
 diff plans every item even when some fail the client lint (see 'gctl ai apply --help') or cannot  
 be planned: each item lists its own lint findings and error, summary.blocked counts the items  
 with a lint error, and diff then exits 7 (lint) or with the first item's error. --lint=warn  
@@ -302,7 +305,7 @@ gctl ai diff -f exported/ --lint=warn -o json
 
 Run read-only health and governance checks
 
-Run read-only checks over the Gamma stack: connectivity, module versions, AI APIs not deployed, gateways that have not reported since the latest deployment, FGA studios not deployed, authorization that fails open, agent identity resolution, user-based authorization behind keyless plans, payload logging, PDP health, principal sync, edge route validation, keyless daemon authentication and the AIM LLM proxy inventory. Each finding has a stable check id, a severity, a status (pass, fail, skip) and, when it fails, a remediation that is itself a gctl command (also as an argv). A check whose module is absent, or that gets a 403, is skipped, never failed. Exit 10 when an error-severity check fails (with --strict, a warning too); a 401 exits 3.
+Run read-only checks over the Gamma stack: connectivity, module versions, AI APIs not deployed, gateways that have not reported since the latest deployment, FGA studios not deployed, authorization that fails open, agent identity resolution, user-based authorization behind keyless plans, payload logging, PDP health, principal sync, edge route validation, keyless daemon authentication and the AIM LLM proxy inventory. Each finding has a stable check id, a severity, a status (pass, fail, skip) and, when it fails, a remediation that is itself a gctl command (also as an argv). A check whose module is absent, or that gets a 403, is skipped, never failed. Exit 10 when an error-severity check fails (with --strict, a warning too); a 401 exits 3; an unreachable or failing management API fails AI-CONN-001 and exits 9 (retryable).
 
 ```text
 gctl ai doctor
@@ -339,7 +342,7 @@ gctl ai doctor --list-checks
 
 Explain what happened to one gateway request
 
-Explain one gateway request from its transaction id or request id (the X-Gravitee-Transaction-Id or X-Gravitee-Request-Id response header). It searches the environment's request logs (POST {V2}/logs/search, a read: TRANSACTION_ID, then REQUEST_ID; --api narrows it) for the last 30 days, polling until --wait runs out because logs are indexed a few seconds after the call. It then reads the GAPL authorization decisions of that request id (POST {GAMMA}/observability/logs/search with RECORD_TYPE=AUTHZ_DECISION and REQUEST_ID, then GET logs/decisions/{eventId}). The result holds the API, plan, application, status, error key and component, warnings, MCP method and endpoint (no userinfo or query), the decisions (decision, matched rules, reasons, PDP, policy generation), a likely cause from a fixed table, and read-only next commands. Headers, bodies, the subject and approval data are never part of it. Limits: verified on self-hosted 4.14.3 only (SaaS not verified); A2A proxy requests are not in the environment log search on 4.14.3; approval state is not joined; EL condition and plan-selection failures are not recorded in warnings on 4.14, so a fail-open condition shows as a success with no error. An id with no log within --wait exits 5.
+Explain one gateway request from its transaction id or request id (the X-Gravitee-Transaction-Id or X-Gravitee-Request-Id response header). It searches the environment's request logs (POST {V2}/logs/search, a read: TRANSACTION_ID, then REQUEST_ID; --api narrows it) for the last 30 days, polling until --wait runs out because logs are indexed a few seconds after the call. It then reads the GAPL authorization decisions of that request id (POST {GAMMA}/observability/logs/search with RECORD_TYPE=AUTHZ_DECISION and REQUEST_ID, then GET logs/decisions/{eventId}). The result holds the API, plan, application, status, error key and component, warnings, MCP method and endpoint (no userinfo or query), the decisions (decision, matched rules, reasons, PDP, policy generation), a likely cause from a fixed table, and read-only next commands. When a credential was refused (401 or 403, GATEWAY_PLAN_UNRESOLVABLE or an API key error), it reads the current status of the subscriptions of the API (GET {V2}/apis/{id}/subscriptions, never the API keys): those of the application when the log names it, else those of the plan the key was refused for; a PAUSED or CLOSED one becomes the likely cause (SUBSCRIPTION_PAUSED, SUBSCRIPTION_CLOSED) with its id. A revoked or expired key of an active subscription is logged like an unknown key and is not told apart. Headers, bodies, the subject and approval data are never part of it. Limits: verified on self-hosted 4.14.3 only (SaaS not verified); A2A proxy requests are not in the environment log search on 4.14.3; approval state is not joined; EL condition and plan-selection failures are not recorded in warnings on 4.14, so a fail-open condition shows as a success with no error. When several requests share a transaction id, the newest is explained and matches/otherRequestIds name the others (explain each by its request id). An id with no request log (an A2A proxy request) is explained from its decision records (source: decisions) when it has any; an id with neither within --wait exits 5.
 
 ```text
 gctl ai explain <transactionId|requestId>
@@ -370,8 +373,8 @@ gctl ai explain <requestId> --api <apiId> --wait 30s -o json
 Export a declared resource as a manifest
 
 Export one object as a manifest that apply accepts: a GKO-compatible manifest (--format gko,  
-the default) or a bare spec (--format spec), YAML unless -o json.  
-  
+the default) or a bare spec (--format spec), YAML unless -o json.
+
 &lt;Kind&gt; &lt;hrid&gt; reads an Automation-managed object (or a gctl reconcile kind by its natural key).  
 --from-console &lt;type&gt; &lt;id&gt; reads a console-made object through the management or module API and  
 translates it, best effort: llm-proxy, a2a-proxy and api (any v4 API) give an ApiV4Definition,  
@@ -382,8 +385,8 @@ the manifest says so; a metadata value under a credential-named key, or one of 1
 more without a space, becomes a SECRET_ placeholder), mcp-server a CatalogMcpServer (its stored credential becomes a SECRET_  
 placeholder; tools are discovered again from the endpoint), authz-policy an AuthzPolicy (applying  
 it deploys it) and authz-entity &lt;entityId&gt; an AuthzEntity (attributes the module reserves, with a  
-leading _, are not exported), and provider, workflow-tool and guardrail their gctl kinds.  
-  
+leading _, are not exported), and provider, workflow-tool and guardrail their gctl kinds.
+
 The export is always redacted: each masked secret is replaced with a valueFrom.env placeholder  
 named after the object and the field, SECRET_&lt;KIND&gt;_&lt;HRID&gt;_&lt;PATH&gt; (for example  
 SECRET_MCP_PROXY_ORDERS_PROXY_UPSTREAMAUTH_TOKEN; a name over 120 characters is cut and ends with  
@@ -401,8 +404,8 @@ Automation never adopts a console object, so applying a --from-console export cr
 object. --hrid names an exported Automation object (default: from its name); the  
 reconcile kinds (provider, workflow-tool, guardrail) are keyed by their name or slug,  
 which --hrid does not change. -f &lt;file&gt; writes a new file with mode 0600 (never through a symlink;  
---force to replace an existing file).  
-  
+--force to replace an existing file).
+
 --all -d &lt;dir&gt; exports every object it can list, console-made or Automation-managed: auth profiles,  
 providers, applications, authz entities (not those synced from the AI catalog or AM) and policies,  
 catalog MCP servers, guardrails, v4 APIs (MCP proxies included), workflow tools, subscriptions (not  
@@ -511,7 +514,7 @@ gctl ai status --exit-code -q
 
 Show CLI and server versions and the verified-matrix verdict
 
-Show the CLI version, the APIM version and every Gamma module version reported by the server, and whether that combination is the verified matrix (APIM 4.14.3, aim 6.0.0, authz 3.25.3, edge 3.0.1).
+Show the CLI version, every Gamma module version reported by the server (the 'apim module' row is the Gamma apim module, which an image can bundle at a newer patch than the APIM node), the APIM version of each running gateway, and the verdict against the verified matrix (apim module 4.14.3, aim 6.0.0, authz 3.25.3, edge 3.0.1): yes when every module matches, compatible when every module has the verified major.minor and only patch releases differ, no otherwise.
 
 ```text
 gctl ai version

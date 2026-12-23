@@ -23,6 +23,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"gravitee.io/gctl/cmd/ai/llmproxy/kit"
+	"gravitee.io/gctl/cmd/ai/proxysub"
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/apim"
 	"gravitee.io/gctl/internal/clierr"
@@ -30,6 +32,7 @@ import (
 	"gravitee.io/gctl/internal/factory"
 	"gravitee.io/gctl/internal/gamma"
 	"gravitee.io/gctl/internal/mcpcli"
+	"gravitee.io/gctl/internal/secretout"
 )
 
 const defaultLabel = "gctl ai mcp-proxy"
@@ -218,7 +221,7 @@ func newDeleteCmd(f *factory.Factory) *cobra.Command {
 }
 
 func newFgaGroup(f *factory.Factory) *cobra.Command {
-	cmd := aicmd.GroupCmd("fga", "Enable or disable fine-grained authorization on a studio")
+	cmd := aicmd.GroupCmd("fga", "Enable or disable fine-grained authorization on a studio or proxy")
 	cmd.AddCommand(newFgaCmd(f, true), newFgaCmd(f, false))
 
 	return cmd
@@ -231,9 +234,9 @@ func newFgaCmd(f *factory.Factory, enable bool) *cobra.Command {
 		label    string
 	)
 
-	use, short, status := "enable <apiId>", "Enable FGA on an MCP studio and redeploy", "fga-enabled"
+	use, short, status := "enable <apiId>", "Enable FGA on an MCP studio or proxy and redeploy", "fga-enabled"
 	if !enable {
-		use, short, status = "disable <apiId>", "Disable FGA on an MCP studio and redeploy", "fga-disabled"
+		use, short, status = "disable <apiId>", "Disable FGA on an MCP studio or proxy and redeploy", "fga-disabled"
 	}
 
 	cmd := &cobra.Command{
@@ -241,7 +244,9 @@ func newFgaCmd(f *factory.Factory, enable bool) *cobra.Command {
 		Short: short,
 		Long: "Turn fine-grained authorization (the authz PEP step) on or off for an MCP studio, then redeploy it. " +
 			"Until the redeploy, calls are not governed by the new setting: with --no-deploy the result says " +
-			"governed:false. A PROXY-mode proxy has no FGA: the command exits 8 without any change. FGA decides on " +
+			"governed:false. A PROXY-mode proxy has no AIM FGA switch: on one, enable writes the flows FGA uses on a " +
+			"studio (the authz PEP on tools/call, the authz list filter on tools/list) first in its API flows through " +
+			"management v2, and disable removes them; both are dangerous there, and the result says via:flows. FGA decides on " +
 			"the user a call carries (a JWT or OAuth2 plan): a call through an API key, keyless or mTLS plan carries " +
 			"none and is denied by default, so enable counts the live subscriptions of those plans and warns (plan " +
 			"note and stderr) when any would lose access.",
@@ -256,37 +261,11 @@ func newFgaCmd(f *factory.Factory, enable bool) *cobra.Command {
 				return err
 			}
 
-			if err = mcpcli.RequireMode(proxy, "STUDIO"); err != nil {
-				return err
+			if mcpcli.Str(proxy, "mode") == "PROXY" {
+				return runProxyFga(f, c, opts, id, proxy, enable, noDeploy, label, status)
 			}
 
-			state, err := f.AI().DeploymentState(id)
-			if err != nil {
-				return err
-			}
-
-			items := []aicmd.PlanItem{{Action: "update", Method: "PUT", Path: aim("mcp-studios", id, "fga"), ID: id,
-				BeforeDigest: aicmd.BeforeDigest(data), BodyDigest: aicmd.BodyDigest(map[string]bool{"enabled": enable})}}
-			notes := []string{}
-
-			if !noDeploy {
-				items = append(items, mcpcli.DeployItem(id))
-				notes = append(notes, mcpcli.DeploymentStateNote(state))
-			}
-
-			fgaNotes, warns, err := fgaPlanNotes(f, id, proxy, enable)
-			if err != nil {
-				return err
-			}
-
-			for _, n := range warns {
-				aicmd.NewPrinter(f).Warn("%s", n)
-			}
-
-			w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, ID: id, Items: items, Notes: append(notes, fgaNotes...),
-				Unchanged: mcpcli.Bool(proxy, "fgaEnabled") == enable && (state == "DEPLOYED" || noDeploy)}
-
-			return w.Run(func() (aicmd.Action, error) { return applyFga(f, id, enable, noDeploy, label, status) })
+			return runStudioFga(f, c, opts, id, data, proxy, enable, noDeploy, label, status)
 		},
 	}
 
@@ -297,6 +276,7 @@ func newFgaCmd(f *factory.Factory, enable bool) *cobra.Command {
 
 	if enable {
 		cmdmeta.MarkWrite(cmd, cmdmeta.DryRunClient)
+		cmdmeta.MaxTier(cmd, cmdmeta.TierDangerous)
 		cmdmeta.SecurityRelevant(cmd)
 	} else {
 		cmdmeta.MarkDangerous(cmd, cmdmeta.DryRunClient)
@@ -305,6 +285,42 @@ func newFgaCmd(f *factory.Factory, enable bool) *cobra.Command {
 	cmdmeta.Idempotent(cmd, true)
 
 	return cmd
+}
+
+// runStudioFga turns FGA on or off on an MCP studio through the AIM switch.
+func runStudioFga(f *factory.Factory, c *cobra.Command, opts aicmd.ConfirmOpts, id string, data []byte, proxy map[string]any,
+	enable, noDeploy bool, label, status string) error {
+	if err := mcpcli.RequireMode(proxy, "STUDIO"); err != nil {
+		return err
+	}
+
+	state, err := f.AI().DeploymentState(id)
+	if err != nil {
+		return err
+	}
+
+	items := []aicmd.PlanItem{{Action: "update", Method: "PUT", Path: aim("mcp-studios", id, "fga"), ID: id,
+		BeforeDigest: aicmd.BeforeDigest(data), BodyDigest: aicmd.BodyDigest(map[string]bool{"enabled": enable})}}
+	notes := []string{}
+
+	if !noDeploy {
+		items = append(items, mcpcli.DeployItem(id))
+		notes = append(notes, mcpcli.DeploymentStateNote(state))
+	}
+
+	fgaNotes, warns, err := fgaPlanNotes(f, id, proxy, enable)
+	if err != nil {
+		return err
+	}
+
+	for _, n := range warns {
+		aicmd.NewPrinter(f).Warn("%s", n)
+	}
+
+	w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, ID: id, Items: items, Notes: append(notes, fgaNotes...),
+		Unchanged: mcpcli.Bool(proxy, "fgaEnabled") == enable && (state == "DEPLOYED" || noDeploy)}
+
+	return w.Run(func() (aicmd.Action, error) { return applyFga(f, id, enable, noDeploy, label, status) })
 }
 
 func applyFga(f *factory.Factory, id string, enable, noDeploy bool, label, status string) (aicmd.Action, error) {
@@ -335,23 +351,182 @@ func applyFga(f *factory.Factory, id string, enable, noDeploy bool, label, statu
 		"fgaEnabled": fga, "deploymentState": after, "governed": fga && after == "DEPLOYED"}}, nil
 }
 
-// planSecurity maps --plan-security to the AIM plan security object.
+// planSecurity maps --plan-security to the AIM plan security object; jwt
+// and oauth2 take their configuration from --plan-config-file.
 var planSecurity = map[string]map[string]any{
 	"api-key": {"type": "API_KEY", "configuration": map[string]any{"source": "HEADER"}},
 	"keyless": {"type": "KEYLESS"},
+	"jwt":     {"type": "JWT"},
+	"oauth2":  {"type": "OAUTH2"},
 }
+
+// configuredSecurity are the --plan-security values that need
+// --plan-config-file.
+var configuredSecurity = map[string]bool{"jwt": true, "oauth2": true}
 
 // createFlags are the flag form of an MCP proxy create.
 type createFlags struct {
-	file, name, description, contextPath, serverURL, authFile, planSecurity, planName string
-	protocolVersions, tags                                                            []string
-	noDeploy                                                                          bool
+	file, name, description, contextPath, serverURL, authFile, planSecurity, planName, planConfigFile string
+	jwtKeyFile, jwtSignature, jwtUserClaim, rateLimit                                                 string
+	// jwtNote is the plan note of --jwt-key-file, set when the key is read.
+	jwtNote                string
+	protocolVersions, tags []string
+	noDeploy               bool
+	sub                    proxysub.Flags
+}
+
+// jwtSignatures are the signatures a JWT plan takes (the plugin schema).
+var jwtSignatures = []string{"HMAC_HS256", "HMAC_HS384", "HMAC_HS512", "RSA_RS256", "RSA_RS384", "RSA_RS512"}
+
+// minHMACKey is the shortest HMAC key the gateway verifies with (256 bits).
+const minHMACKey = 32
+
+// jwtFlagsGiven reports whether any --jwt-* flag is set.
+func (cf *createFlags) jwtFlagsGiven() bool {
+	return cf.jwtKeyFile != "" || cf.jwtSignature != "" || cf.jwtUserClaim != ""
+}
+
+// jwtConfig builds the security configuration of a JWT plan from
+// --jwt-key-file (a shared HMAC key or a PEM public key, given to the plan
+// with the GIVEN_KEY resolver), --jwt-signature and --jwt-user-claim. The
+// key is registered with the scrubber when it is read, and no message
+// quotes it.
+func (cf *createFlags) jwtConfig() (map[string]any, string, error) {
+	switch {
+	case cf.jwtKeyFile == "":
+		return nil, "", clierr.Usage("--jwt-signature and --jwt-user-claim apply with --jwt-key-file only")
+	case cf.planSecurity != "jwt":
+		return nil, "", clierr.Usage("--jwt-key-file applies to --plan-security jwt only")
+	case cf.planConfigFile != "":
+		return nil, "", clierr.Usage("--jwt-key-file and --plan-config-file cannot be combined: give the key with one of them")
+	}
+
+	key, err := secretout.ReadFile("--jwt-key-file", cf.jwtKeyFile)
+	if err != nil {
+		return nil, "", err
+	}
+
+	v := key.UnsafeValue()
+	pem := strings.HasPrefix(strings.TrimSpace(v), "-----BEGIN")
+
+	sig := strings.ToUpper(cf.jwtSignature)
+	if sig == "" {
+		sig = "HMAC_HS256"
+		if pem {
+			sig = "RSA_RS256"
+		}
+	}
+
+	switch {
+	case !slices.Contains(jwtSignatures, sig):
+		return nil, "", clierr.Usage("invalid --jwt-signature %q", clierr.Sanitize(cf.jwtSignature)).
+			WithHint("allowed values are " + strings.Join(jwtSignatures, ", "))
+	case pem && strings.Contains(v, "PRIVATE KEY"):
+		return nil, "", clierr.Usage("--jwt-key-file holds a private key: the plan needs the public key (or a shared HMAC key)")
+	case strings.HasPrefix(sig, "RSA") && !pem:
+		return nil, "", clierr.Usage("--jwt-signature %s needs a PEM public key in --jwt-key-file", sig)
+	case strings.HasPrefix(sig, "HMAC") && pem:
+		return nil, "", clierr.Usage("--jwt-signature %s takes a shared key, not a PEM key", sig)
+	case strings.HasPrefix(sig, "HMAC") && len(v) < minHMACKey:
+		return nil, "", clierr.Usage("the HMAC key in --jwt-key-file is %d bytes: the gateway needs at least %d", len(v), minHMACKey)
+	}
+
+	conf := map[string]any{"signature": sig, "publicKeyResolver": "GIVEN_KEY", "resolverParameter": v}
+	if cf.jwtUserClaim != "" {
+		conf["userClaim"] = cf.jwtUserClaim
+	}
+
+	kind := "shared HMAC key"
+	if pem {
+		kind = "PEM public key"
+	}
+
+	return conf, fmt.Sprintf("the JWT plan verifies tokens with the %s read from %s (GIVEN_KEY, %s, %d bytes): it is "+
+		"sent to the server and never printed", kind, cf.jwtKeyFile, sig, key.Len()), nil
+}
+
+// planConfig reads --plan-config-file: one JSON or YAML object, no masked
+// value, every URL host checked like 'ai plan create', and the shared keys
+// registered with the scrubber.
+func (cf *createFlags) planConfig() (map[string]any, error) {
+	if cf.jwtFlagsGiven() {
+		conf, note, err := cf.jwtConfig()
+		cf.jwtNote = note
+
+		return conf, err
+	}
+
+	if !configuredSecurity[cf.planSecurity] {
+		if cf.planConfigFile != "" {
+			return nil, clierr.Usage("--plan-config-file applies to --plan-security jwt or oauth2 only")
+		}
+
+		return nil, nil
+	}
+
+	if cf.planConfigFile == "" {
+		hint := "the same configuration 'gctl ai plan create --security " + cf.planSecurity + " --config-file' takes"
+		if cf.planSecurity == "jwt" {
+			hint = "or pass the verification key with --jwt-key-file (and --jwt-signature, --jwt-user-claim)"
+		}
+
+		return nil, clierr.Usage("--plan-security %s needs --plan-config-file with the security configuration", cf.planSecurity).
+			WithHint(hint)
+	}
+
+	doc, err := mcpcli.ReadDocument(cf.planConfigFile)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = mcpcli.RejectMasked(doc, "plan configuration file"); err != nil {
+		return nil, err
+	}
+
+	conf, err := kit.Object(doc)
+	if err != nil {
+		return nil, clierr.Usage("the plan configuration file must hold a JSON or YAML object")
+	}
+
+	if err = mcpcli.CheckURLHosts("--plan-config-file", conf); err != nil {
+		return nil, err
+	}
+
+	gamma.RegisterPlanSharedKeys(conf)
+
+	return conf, nil
+}
+
+// security is the security object of the plan of a flag-form create.
+func (cf *createFlags) security() (map[string]any, error) {
+	base, ok := planSecurity[cf.planSecurity]
+	if !ok {
+		return nil, clierr.Usage("invalid --plan-security %q", clierr.Sanitize(cf.planSecurity)).
+			WithHint("allowed values are api-key, keyless, jwt, oauth2")
+	}
+
+	sec := map[string]any{}
+	for k, v := range base {
+		sec[k] = v
+	}
+
+	conf, err := cf.planConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	if conf != nil {
+		sec["configuration"] = conf
+	}
+
+	return sec, nil
 }
 
 func (cf *createFlags) body() (json.RawMessage, error) {
 	if cf.file != "" {
-		if cf.name != "" || cf.contextPath != "" || cf.serverURL != "" || cf.authFile != "" {
-			return nil, clierr.Usage("-f cannot be combined with --name, --context-path, --server-url or --upstream-auth-file")
+		if cf.name != "" || cf.contextPath != "" || cf.serverURL != "" || cf.authFile != "" || cf.planConfigFile != "" || cf.jwtFlagsGiven() {
+			return nil, clierr.Usage("-f cannot be combined with --name, --context-path, --server-url, --upstream-auth-file, " +
+				"--plan-config-file or --jwt-key-file")
 		}
 
 		doc, err := mcpcli.ReadDocument(cf.file)
@@ -366,9 +541,9 @@ func (cf *createFlags) body() (json.RawMessage, error) {
 		return nil, clierr.Usage("--name, --context-path and --server-url are required (or pass -f <file>)")
 	}
 
-	sec, ok := planSecurity[cf.planSecurity]
-	if !ok {
-		return nil, clierr.Usage("invalid --plan-security %q", clierr.Sanitize(cf.planSecurity)).WithHint("allowed values are api-key, keyless")
+	sec, err := cf.security()
+	if err != nil {
+		return nil, err
 	}
 
 	body := map[string]any{
@@ -385,9 +560,9 @@ func (cf *createFlags) body() (json.RawMessage, error) {
 	}
 
 	if cf.authFile != "" {
-		auth, err := mcpcli.ReadDocument(cf.authFile)
-		if err != nil {
-			return nil, err
+		auth, rerr := mcpcli.ReadDocument(cf.authFile)
+		if rerr != nil {
+			return nil, rerr
 		}
 
 		if err = mcpcli.RejectMasked(auth, "upstream auth file"); err != nil {
@@ -421,13 +596,25 @@ func newCreateCmd(f *factory.Factory) *cobra.Command {
 		Use:   "create",
 		Short: "Create an MCP proxy",
 		Long: "Create a PROXY-mode MCP proxy in front of one upstream MCP server, with one plan (API key by default) " +
-			"and deploy it. The context path is checked first (exit 6 when it is taken). Upstream credentials come " +
+			"and deploy it. --plan-security jwt or oauth2 takes the security configuration from --plan-config-file (the " +
+			"configuration 'gctl ai plan create --config-file' takes, URL hosts checked the same way); the AIM create " +
+			"drops some of its keys (a JWT plan's userClaim and useSystemProxy on 4.14), so gctl sets them through " +
+			"management v2, reads them back, redeploys and reports planRepaired; a key that does not read back is exit 6. " +
+			"Instead of a configuration file, a JWT plan can take its verification key from --jwt-key-file (a shared HMAC " +
+			"key, or a PEM public key; the GIVEN_KEY resolver), with --jwt-signature (default HMAC_HS256, or RSA_RS256 " +
+			"for a PEM key) and --jwt-user-claim: the key is never printed. --rate-limit <N>/<s|m|h> adds a flow with a " +
+			"rate-limit step (N calls per second, minute or hour on every request, counted per subscription) " +
+			"through management v2 like 'set --section flows', reads it back and redeploys; it reports rateLimit." +
+			proxysub.Help + " The context path is checked first (exit 6 when it is taken). Upstream credentials come " +
 			"only from --upstream-auth-file or -f, never from a flag value. To curate catalog tools into one " +
 			"endpoint, use 'gctl ai mcp-studio create'." + mcpcli.TagHelp,
 		Example: `  gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp
   gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --upstream-auth-file auth.json --dry-run -o json
+  gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --plan-config-file jwt.json --dry-run -o json
   gctl ai mcp-proxy create -f proxy.json
-  gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --tag internal --dry-run -o json`,
+  gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --tag internal --dry-run -o json
+  gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --rate-limit 5/m --subscribe team-assistant --key-file ./weather-key.txt --dry-run -o json
+  gctl ai mcp-proxy create --name weather --context-path /weather --server-url https://mcp.example.com/mcp --plan-security jwt --jwt-key-file ./hmac.key --jwt-user-claim sub --subscribe team-assistant --client-id team-assistant --dry-run -o json`,
 		Args: aicmd.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error { return runCreate(f, c, opts, &cf) },
 	}
@@ -439,12 +626,19 @@ func newCreateCmd(f *factory.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&cf.contextPath, "context-path", "", "Gateway context path, e.g. /weather")
 	cmd.Flags().StringVar(&cf.serverURL, "server-url", "", "Upstream MCP server URL")
 	cmd.Flags().StringVar(&cf.authFile, "upstream-auth-file", "", "JSON or YAML upstream auth object ({type: bearer|api-key|basic|passthrough|none, …})")
-	cmd.Flags().StringVar(&cf.planSecurity, "plan-security", "api-key", "Security of the plan: api-key or keyless")
+	cmd.Flags().StringVar(&cf.planSecurity, "plan-security", "api-key", "Security of the plan: api-key, keyless, jwt or oauth2")
+	cmd.Flags().StringVar(&cf.planConfigFile, "plan-config-file", "", "JSON or YAML security configuration of a jwt or oauth2 plan (required for them)")
 	cmd.Flags().StringVar(&cf.planName, "plan-name", "Default", "Name of the plan")
 	cmd.Flags().StringSliceVar(&cf.protocolVersions, "protocol-version", nil, "Supported MCP protocol version (repeatable; server default when omitted)")
+	cmd.Flags().StringVar(&cf.jwtKeyFile, "jwt-key-file", "", "With --plan-security jwt: file holding the shared HMAC key or the PEM public key that verifies tokens (never printed)")
+	cmd.Flags().StringVar(&cf.jwtSignature, "jwt-signature", "", "With --jwt-key-file: the token signature (default HMAC_HS256, or RSA_RS256 for a PEM key)")
+	cmd.Flags().StringVar(&cf.jwtUserClaim, "jwt-user-claim", "", "With --jwt-key-file: the claim that names the user (the plan's userClaim)")
+	cmd.Flags().StringVar(&cf.rateLimit, "rate-limit", "", "Add a rate-limit flow: <N>/<s|m|h> calls (e.g. 5/m) on every request")
 	cmd.Flags().BoolVar(&cf.noDeploy, "no-deploy", false, "Create without deploying (the proxy stays STOPPED)")
 	mcpcli.AddTagFlag(cmd, &cf.tags)
-	cmdmeta.FlagEnum(cmd, "plan-security", "api-key", "keyless")
+	proxysub.Add(cmd, &cf.sub)
+	cmdmeta.FlagEnum(cmd, "plan-security", "api-key", "keyless", "jwt", "oauth2")
+	cmdmeta.FlagEnum(cmd, "jwt-signature", jwtSignatures...)
 	cmdmeta.MarkWrite(cmd, cmdmeta.DryRunClient)
 	cmdmeta.MaxTier(cmd, cmdmeta.TierDangerous)
 	cmdmeta.Surfaces(cmd, cmdmeta.SurfaceGamma)
@@ -454,6 +648,11 @@ func newCreateCmd(f *factory.Factory) *cobra.Command {
 
 // runCreate plans and runs 'mcp-proxy create'.
 func runCreate(f *factory.Factory, c *cobra.Command, opts aicmd.ConfirmOpts, cf *createFlags) error {
+	rl, err := kit.ParseRateLimit(cf.rateLimit)
+	if err != nil {
+		return err
+	}
+
 	body, err := cf.body()
 	if err != nil {
 		return err
@@ -467,6 +666,11 @@ func runCreate(f *factory.Factory, c *cobra.Command, opts aicmd.ConfirmOpts, cf 
 	doc := mcpcli.Object(body)
 	ctx := mcpcli.Str(doc, "contextPath")
 
+	sub, err := proxysub.Prepare(f, cf.sub, gamma.MCPProxy, doc)
+	if err != nil {
+		return err
+	}
+
 	free, err := f.AI().VerifyMCPPath(ctx)
 	if err != nil {
 		return err
@@ -477,40 +681,144 @@ func runCreate(f *factory.Factory, c *cobra.Command, opts aicmd.ConfirmOpts, cf 
 			WithHint("choose another --context-path")
 	}
 
+	w := &mcpcli.Write{F: f, Cmd: c, Opts: opts}
+	w.Tier, w.Items, w.Notes = createPlan(cf, doc, body, ctx, keys, rl, sub)
+
+	return w.Run(func() (aicmd.Action, error) { return create(f, body, doc, keys, rl, sub) })
+}
+
+// createPlan is the tier, the items and the notes of a create: dangerous
+// for a keyless plan or --key-file.
+func createPlan(cf *createFlags, doc map[string]any, body json.RawMessage, ctx string, keys []string, rl kit.RateLimit,
+	sub *proxysub.Plan) (string, []aicmd.PlanItem, []string) {
 	tier, notes := keylessTier(doc)
+	if sub.Tier() == cmdmeta.TierDangerous {
+		tier = cmdmeta.TierDangerous
+	}
+
 	notes = append(notes, "upstream endpoint: "+mcpcli.Endpoint(mcpcli.Str(doc, "serverUrl")))
 	notes = append(notes, mcpcli.TagNotes(keys)...)
+
+	if cf.jwtNote != "" {
+		notes = append(notes, cf.jwtNote)
+	}
+
+	items, more := createItems(doc, body, ctx, keys, doc["deploy"] != false, rateLimitItems(rl))
+	notes = append(notes, more...)
+
+	if !rl.IsZero() {
+		notes = append(notes, "--rate-limit: a flow named "+kit.RateLimitFlowName+" limits every request to "+rl.String()+
+			" (counted per subscription); a rate-limit step stays a write")
+	}
+
+	return tier, append(items, sub.Items("<new>")...), append(notes, sub.Notes()...)
+}
+
+// create runs a planned create: the create, the sharding tags, the plan
+// repair, the rate limit and the --subscribe steps, then the read-back.
+func create(f *factory.Factory, body json.RawMessage, doc map[string]any, keys []string, rl kit.RateLimit,
+	sub *proxysub.Plan) (aicmd.Action, error) {
 	deploy := doc["deploy"] != false
 
-	items := []aicmd.PlanItem{{Action: "create", Method: "POST", Path: aim("mcp-proxies"), Kind: "McpProxy",
-		Description: "create " + mcpcli.Str(doc, "name") + " at " + ctx, BodyDigest: aicmd.BodyDigest(body)}}
+	created, err := f.AI().CreateMCPProxy(body)
+	if err != nil {
+		return aicmd.Action{}, err
+	}
+
+	id := mcpcli.Str(mcpcli.Object(created), "id")
+	if err = tagCreated(f, id, keys, deploy); err != nil {
+		return aicmd.Action{}, mcpcli.TagFailedAfterCreate(err, id, keys)
+	}
+
+	repaired, err := repairCreatedPlans(f, id, doc, deploy, defaultLabel+" plan")
+	if err != nil {
+		return aicmd.Action{}, err
+	}
+
+	if err = addRateLimit(f, id, rl, deploy); err != nil {
+		return aicmd.Action{}, err
+	}
+
+	subscribed, err := sub.Run(f, id)
+	if err != nil {
+		return aicmd.Action{}, err
+	}
+
+	a, err := readBackCreated(f, id, "created", nil)
+	if err != nil {
+		return a, err
+	}
+
 	if len(keys) > 0 {
-		items = append(items, mcpcli.TagItem(keys))
-		if deploy {
-			items = append(items, mcpcli.DeployItem("<new>"))
+		a.Fields["tags"] = keys
+	}
+
+	if !rl.IsZero() {
+		a.Fields["rateLimit"] = map[string]any{"limit": rl.Limit, "periodTime": 1, "periodTimeUnit": rl.Unit}
+	}
+
+	for _, m := range []map[string]any{repaired, subscribed} {
+		for k, v := range m {
+			a.Fields[k] = v
 		}
 	}
 
-	w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, Tier: tier, Items: items, Notes: notes}
+	return a, nil
+}
 
-	return w.Run(func() (aicmd.Action, error) {
-		created, err := f.AI().CreateMCPProxy(body)
-		if err != nil {
-			return aicmd.Action{}, err
-		}
+// rateLimitItems is the plan item of --rate-limit (none without it).
+func rateLimitItems(rl kit.RateLimit) []aicmd.PlanItem {
+	if rl.IsZero() {
+		return nil
+	}
 
-		id := mcpcli.Str(mcpcli.Object(created), "id")
-		if err = tagCreated(f, id, keys, deploy); err != nil {
-			return aicmd.Action{}, mcpcli.TagFailedAfterCreate(err, id, keys)
-		}
+	return []aicmd.PlanItem{{Action: "update", Method: "PUT", Path: kit.APIDefPath("<new>"), Kind: "Section", Name: "flows",
+		Description: "add the " + kit.RateLimitFlowName + " flow (" + rl.String() + ") to the API flows (If-Match, read back)",
+		BodyDigest:  aicmd.BodyDigest(rl.Flow())}}
+}
 
-		a, err := readBackCreated(f, id, "created", nil)
-		if err == nil && len(keys) > 0 {
-			a.Fields["tags"] = keys
-		}
+// addRateLimit adds the --rate-limit flow to a new proxy and redeploys it
+// when the create deployed it. An error says the proxy exists.
+func addRateLimit(f *factory.Factory, id string, rl kit.RateLimit, deploy bool) error {
+	if rl.IsZero() {
+		return nil
+	}
 
-		return a, err
-	})
+	err := kit.AppendV4Flow(f, id, rl.Flow())
+	if err == nil && deploy {
+		_, err = mcpcli.Deploy(f, id, defaultLabel+" rate-limit")
+	}
+
+	if err != nil {
+		return clierr.Classify(err).WithHint(fmt.Sprintf("the proxy %s exists, without the rate limit: add the flow with "+
+			"'gctl ai mcp-proxy set %s --section flows -f flows.json' (start from 'gctl ai mcp-proxy get %s --section flows "+
+			"-o json'), or delete it with 'gctl ai mcp-proxy delete %s'", id, id, id, id))
+	}
+
+	return nil
+}
+
+// createItems are the plan items of a create: the create, the plan repair,
+// the sharding tags, the extra steps (a flows write) and the redeploy after
+// them; and the notes of the plan repair.
+func createItems(doc map[string]any, body json.RawMessage, ctx string, keys []string, deploy bool,
+	extra []aicmd.PlanItem) ([]aicmd.PlanItem, []string) {
+	items := []aicmd.PlanItem{{Action: "create", Method: "POST", Path: aim("mcp-proxies"), Kind: "McpProxy",
+		Description: "create " + mcpcli.Str(doc, "name") + " at " + ctx, BodyDigest: aicmd.BodyDigest(body)}}
+	planItems, notes := createPlanItems(doc)
+	items = append(items, planItems...)
+
+	if len(keys) > 0 {
+		items = append(items, mcpcli.TagItem(keys))
+	}
+
+	items = append(items, extra...)
+
+	if deploy && len(keys)+len(planItems)+len(extra) > 0 {
+		items = append(items, mcpcli.DeployItem("<new>"))
+	}
+
+	return items, notes
 }
 
 // tagCreated sets the sharding tags of a new proxy, redeploys it when the
@@ -642,12 +950,19 @@ func newImportCmd(f *factory.Factory) *cobra.Command {
 			"the import first (nothing is stored) and the plan shows the preview; --dry-run stops there. A masked " +
 			"value (an export is redacted) is refused: put the secrets back in the file first. A definition whose " +
 			"proxy already exists (the same file imported twice, or an unrenamed export) exits 6: rename api.name " +
-			"and the listener paths and drop gamma.entityId for a copy, or use 'reimport' to replace that proxy.",
+			"and the listener paths and drop gamma.entityId for a copy, or use 'reimport' to replace that proxy. The " +
+			"import route stores neither api.flows nor the flows of a plan: gctl then sets them through management v2, " +
+			"reads them back and reports flowsRepaired; a part that does not read back is exit 6, which names it.",
 		Example: `  gctl ai mcp-proxy import -f proxy.json --dry-run -o json
   gctl ai mcp-proxy import -f proxy.json`,
 		Args: aicmd.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			def, err := readDefinition(file)
+			if err != nil {
+				return err
+			}
+
+			flows, err := flowsOf(def)
 			if err != nil {
 				return err
 			}
@@ -658,10 +973,15 @@ func newImportCmd(f *factory.Factory) *cobra.Command {
 			}
 
 			tier, notes := keylessTier(mcpcli.Object(def), mcpcli.Object(preview))
+			items := []aicmd.PlanItem{{Action: "create", Method: "POST", Path: aim("mcp-proxies", "_import", "definition"),
+				Kind: "McpProxy", BodyDigest: aicmd.BodyDigest(def)}}
 
-			w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, Tier: tier, Notes: append(previewNotes(preview), notes...),
-				Items: []aicmd.PlanItem{{Action: "create", Method: "POST", Path: aim("mcp-proxies", "_import", "definition"),
-					Kind: "McpProxy", BodyDigest: aicmd.BodyDigest(def)}}}
+			if flows.wanted(false) {
+				items = append(items, flows.items("<new>")...)
+				notes = append(notes, importFlowsNote)
+			}
+
+			w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, Tier: tier, Notes: append(previewNotes(preview), notes...), Items: items}
 
 			return w.Run(func() (aicmd.Action, error) {
 				created, err := f.AI().ImportMCPProxy(def)
@@ -669,7 +989,12 @@ func newImportCmd(f *factory.Factory) *cobra.Command {
 					return aicmd.Action{}, alreadyExists(err)
 				}
 
-				return readBackCreated(f, mcpcli.Str(mcpcli.Object(created), "id"), "imported", definitionShows(def))
+				a, err := readBackCreated(f, mcpcli.Str(mcpcli.Object(created), "id"), "imported", definitionShows(def))
+				if err != nil {
+					return a, err
+				}
+
+				return withFlows(f, a, flows, false, "imported")
 			})
 		},
 	}
@@ -710,13 +1035,21 @@ func newReimportCmd(f *factory.Factory) *cobra.Command {
 		Use:   "reimport <apiId>",
 		Short: "Re-import the whole definition of an MCP proxy",
 		Long: "Replace the whole definition of an existing MCP proxy with a definition file. Anything the file does " +
-			"not carry (a flow step, an authz PEP, a plan) is removed, so this is dangerous. The server previews it first.",
+			"not carry (a flow step, an authz PEP, a plan) is removed, so this is dangerous. The server previews it first. " +
+			"The import route stores neither api.flows nor the flows of a plan: when the file carries them, gctl then " +
+			"sets them through management v2 so the stored flows equal the file's, reads them back, and reports " +
+			"flowsRepaired; a part that does not read back is exit 6, which names it (the proxy is reimported).",
 		Example: `  gctl ai mcp-proxy reimport 2f1c0e5a-0000-4000-8000-000000000001 -f proxy.json --dry-run -o json`,
 		Args:    aicmd.ExactArgs("apiId"),
 		RunE: func(c *cobra.Command, args []string) error {
 			id := args[0]
 
 			def, err := readDefinition(file)
+			if err != nil {
+				return err
+			}
+
+			flows, err := flowsOf(def)
 			if err != nil {
 				return err
 			}
@@ -736,16 +1069,27 @@ func newReimportCmd(f *factory.Factory) *cobra.Command {
 				notes = append(notes, "the definition has a KEYLESS plan: any caller that reaches the gateway can use it")
 			}
 
-			w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, ID: id, Notes: notes,
-				Items: []aicmd.PlanItem{{Action: "replace", Method: "PUT", Path: aim("mcp-proxies", id, "_import", "definition"),
-					Kind: "McpProxy", ID: id, BeforeDigest: aicmd.BeforeDigest(before), BodyDigest: aicmd.BodyDigest(def)}}}
+			items := []aicmd.PlanItem{{Action: "replace", Method: "PUT", Path: aim("mcp-proxies", id, "_import", "definition"),
+				Kind: "McpProxy", ID: id, BeforeDigest: aicmd.BeforeDigest(before), BodyDigest: aicmd.BodyDigest(def)}}
+
+			if flows.wanted(true) {
+				items = append(items, flows.items(id)...)
+				notes = append(notes, importFlowsNote)
+			}
+
+			w := &mcpcli.Write{F: f, Cmd: c, Opts: opts, ID: id, Notes: notes, Items: items}
 
 			return w.Run(func() (aicmd.Action, error) {
 				if _, err := f.AI().ReimportMCPProxy(id, def); err != nil {
 					return aicmd.Action{}, err
 				}
 
-				return readBackCreated(f, id, "reimported", definitionShows(def))
+				a, err := readBackCreated(f, id, "reimported", definitionShows(def))
+				if err != nil {
+					return a, err
+				}
+
+				return withFlows(f, a, flows, true, "reimported")
 			})
 		},
 	}

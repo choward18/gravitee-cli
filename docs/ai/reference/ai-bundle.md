@@ -29,22 +29,22 @@ limitations under the License.
 Write a starter manifest bundle
 
 Write a starter bundle: one manifest per object, in apply order, ready for  
-'gctl ai apply -f &lt;dir&gt;' (and 'gctl ai delete -f &lt;dir&gt;' to tear it down).  
-  
+'gctl ai apply -f &lt;dir&gt;' (and 'gctl ai delete -f &lt;dir&gt;' to tear it down).
+
 Templates:  
   proxy       Application + ApiV4Definition (PROXY, HTTP proxy, API_KEY plan) + Subscription  
   llm-proxy   Application + ApiV4Definition (LLM_PROXY, API_KEY plan) + Subscription  
   a2a         Application + ApiV4Definition (A2A_PROXY, API_KEY plan) + Subscription  
   mcp-studio  CatalogMcpServer + McpProxy (STUDIO, FGA on, API_KEY plan)  
-  provider    AuthProfile + Provider (models, price), gctl reconcile kinds  
-  
+  provider    AuthProfile + Provider (models, price), gctl reconcile kinds
+
 Nothing is written to a server: bundle init reads the module list once and warns when the  
 current server lacks a module the template needs. Without -f the bundle is printed as one multi-document YAML; with  
 -f &lt;dir&gt; each file is created with mode 0600 and never overwritten (--force replaces).  
 Upstream hosts are example.com placeholders and secrets come from valueFrom: edit before applying.  
 The API templates are created STOPPED and UNPUBLISHED; their plans omit validation, which the  
-Automation API stores as AUTO (a plan with validation MANUAL makes the Subscription dangerous).  
-  
+Automation API stores as AUTO (a plan with validation MANUAL makes the Subscription dangerous).
+
 A bundle is an upsert by hrid: keep it in Git and promote the same directory from one environment  
 to the next with --context, or run it in CI: 'gctl ai diff -f &lt;dir&gt; --exit-code' (exit 10 when  
 changes are planned), then 'gctl ai apply -f &lt;dir&gt; --dry-run -o json' and  

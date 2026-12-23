@@ -22,10 +22,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"gravitee.io/gctl/cmd/ai/llmproxy/kit"
+	"gravitee.io/gctl/cmd/ai/proxysub"
 	"gravitee.io/gctl/internal/aicmd"
 	"gravitee.io/gctl/internal/clierr"
 	"gravitee.io/gctl/internal/cmdmeta"
 	"gravitee.io/gctl/internal/factory"
+	"gravitee.io/gctl/internal/gamma"
 )
 
 // nowFunc is the clock of the analytics window (tests replace it).
@@ -128,6 +130,7 @@ type createFlags struct {
 	models                                                                            []string
 	deploy                                                                            bool
 	confirm                                                                           aicmd.ConfirmOpts
+	sub                                                                               proxysub.Flags
 }
 
 var formats = []string{"OPEN_AI_COMPATIBLE", "OPEN_AI", "ANTHROPIC", "GEMINI", "BEDROCK", "VERTEX_AI"}
@@ -142,10 +145,13 @@ func newCreateCmd(f *factory.Factory) *cobra.Command {
 			"(the console's CreateLlmProxyRequest: providers may be inline or catalog-backed). Inline providers are " +
 			"checked against the connector schema (GET …/_schema); the context path and the name are verified free " +
 			"(_verify/paths, _verify/entity-id) right before the create. The flags create a provider without " +
-			"authentication: give credentials with -f, never as a flag. A KEY_LESS plan (--plan keyless, or in -f) " +
-			"lets anyone call the proxy, so the plan is dangerous then (confirm token).",
+			"authentication: give credentials with -f, never as a flag. The AIM create drops some keys of a JWT plan " +
+			"(extractClaims, propagateAuthHeader and userClaim on 4.14): gctl sets them through management v2, reads them " +
+			"back, redeploys and reports planRepaired; a key that does not read back is exit 6. A KEY_LESS plan (--plan keyless, or in -f) " +
+			"lets anyone call the proxy, so the plan is dangerous then (confirm token)." + proxysub.Help,
 		Example: `  gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini
-  gctl ai llm-proxy create -f proxy.json --dry-run -o json`,
+  gctl ai llm-proxy create -f proxy.json --dry-run -o json
+  gctl ai llm-proxy create --name team-llm --target https://llm.example.com/v1 --model gpt-4o-mini --deploy --subscribe team-assistant --key-file ./team-llm-key.txt --dry-run -o json`,
 		Args: aicmd.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runCreate(f, cmd, &fl)
@@ -165,6 +171,7 @@ func newCreateCmd(f *factory.Factory) *cobra.Command {
 	cmd.Flags().BoolVar(&fl.deploy, "deploy", false, "Start and deploy the proxy right after creating it")
 	cmdmeta.FlagEnum(cmd, "format", formats...)
 	cmdmeta.FlagEnum(cmd, "plan", "api-key", "keyless")
+	proxysub.Add(cmd, &fl.sub)
 	kit.AddWriteFlags(cmd, &fl.confirm)
 	cmdmeta.MarkWrite(cmd, cmdmeta.DryRunClient)
 	cmdmeta.MaxTier(cmd, cmdmeta.TierDangerous)
@@ -180,7 +187,7 @@ func runCreate(f *factory.Factory, cmd *cobra.Command, fl *createFlags) error {
 		return err
 	}
 
-	if err := validateProviders(f, body); err != nil {
+	if err = validateProviders(f, body); err != nil {
 		return err
 	}
 
@@ -188,7 +195,12 @@ func runCreate(f *factory.Factory, cmd *cobra.Command, fl *createFlags) error {
 	ep, _ := body["entrypointConfig"].(map[string]any)
 	ctx := kit.Str(ep, "contextPath")
 
-	tier, reasons := cmdmeta.TierWrite, keylessPlans(body)
+	sub, err := proxysub.Prepare(f, fl.sub, gamma.LLMProxy, body)
+	if err != nil {
+		return err
+	}
+
+	tier, reasons := sub.Tier(), keylessPlans(body)
 	if len(reasons) > 0 {
 		tier = cmdmeta.TierDangerous
 	}
@@ -202,27 +214,94 @@ func runCreate(f *factory.Factory, cmd *cobra.Command, fl *createFlags) error {
 	plan.Add(kit.Mutation("verify", "POST", "{AIM}/llm-proxies/_verify/entity-id", "LLMProxy", name, "the name must be free (persists nothing)", nil))
 	plan.Add(kit.Mutation("create", "POST", "{AIM}/llm-proxies", "LLMProxy", name, "create the proxy and its plans", body))
 
+	items, notes := kit.CreatePlanItems(body)
+	for _, it := range items {
+		plan.Add(it)
+	}
+
+	for _, n := range notes {
+		plan.Note(n)
+	}
+
 	if body["deploy"] == true {
 		plan.Note("deploy is true: the proxy starts serving on the gateway at once")
 	}
 
-	return kit.Exec(f, fl.confirm, plan, func() (kit.Outcome, error) {
-		if err := verifyFree(f, name, ctx); err != nil {
-			return kit.Outcome{}, err
-		}
+	for _, it := range sub.Items("<new>") {
+		plan.Add(it)
+	}
 
-		raw, err := f.AI().CreateLLMProxy(body)
-		if err != nil {
-			return kit.Outcome{}, err
-		}
+	for _, n := range sub.Notes() {
+		plan.Note(n)
+	}
 
-		c, err := kit.Object(raw)
-		if err != nil {
-			return kit.Outcome{}, err
-		}
+	return kit.Exec(f, fl.confirm, plan, func() (kit.Outcome, error) { return create(f, body, name, ctx, sub) })
+}
 
-		return readBack(f, kit.Str(c, "id"), "created")
-	})
+// create runs a planned create: the pre-flight checks, the create, the plan
+// repair, the --subscribe steps, and the read-back.
+func create(f *factory.Factory, body map[string]any, name, ctx string, sub *proxysub.Plan) (kit.Outcome, error) {
+	if err := verifyFree(f, name, ctx); err != nil {
+		return kit.Outcome{}, err
+	}
+
+	raw, err := f.AI().CreateLLMProxy(body)
+	if err != nil {
+		return kit.Outcome{}, err
+	}
+
+	c, err := kit.Object(raw)
+	if err != nil {
+		return kit.Outcome{}, err
+	}
+
+	id := kit.Str(c, "id")
+	if id == "" {
+		return kit.Outcome{}, clierr.Invalid("the server answered without an id")
+	}
+
+	repaired, err := repairCreated(f, id, body)
+	if err != nil {
+		return kit.Outcome{}, err
+	}
+
+	subscribed, err := sub.Run(f, id)
+	if err != nil {
+		return kit.Outcome{}, err
+	}
+
+	out, err := readBack(f, id, "created")
+	if err != nil {
+		return out, err
+	}
+
+	for k, v := range repaired {
+		out.Fields[k] = v
+	}
+
+	for k, v := range subscribed {
+		out.Fields[k] = v
+	}
+
+	return out, nil
+}
+
+// repairCreated sets the plan keys the AIM create dropped and redeploys when
+// the create deployed the proxy, before any --subscribe step uses the plan.
+// It returns the result fields of the repair; none when it wrote nothing.
+func repairCreated(f *factory.Factory, id string, body map[string]any) (map[string]any, error) {
+	repaired, err := kit.RepairCreatedPlans(f, id, body, "LLM proxy", "llm-proxy")
+	if err != nil || len(repaired) == 0 {
+		return nil, err
+	}
+
+	if body["deploy"] == true {
+		if _, err := deploy(f, id, ""); err != nil {
+			return nil, err
+		}
+	}
+
+	return kit.RepairedFields(repaired), nil
 }
 
 // keylessPlans is T7 for create, import and duplicate: a KEY_LESS plan lets
